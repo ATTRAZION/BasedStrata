@@ -1,10 +1,11 @@
 /** Saved API connections. Secrets never leave the host's private credentials file. */
-import { modelReadsPictures, modelSupportsReasoning } from './vision-probe.mjs';
+import { contextOfRow, modelReadsPictures, modelSupportsReasoning } from './vision-probe.mjs';
 import { connectionReasoningEfforts, connectionReasoningFormat, REASONING_FORMATS } from './agent/profile.mjs';
 import { validateChatImages } from './chat-images.mjs';
 import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import {panelStore} from './model-panel.mjs';
 import { makePrivate } from './private-file.mjs';
 import { cancelOnAbort } from './stream-abort.mjs';
 
@@ -99,6 +100,8 @@ function providerHistory(history, protocol, vision, currentPictures) {
 export function createModelProviders({ directory, changed = () => {}, fetchImpl = fetch, knownThinks = () => null, managed = null }) {
   mkdirSync(directory, { recursive: true });
   const file = join(directory, 'model-providers.json');
+  const panel=panelStore(directory);
+  const effective=c=>({...c,models:c.models.map(m=>panel.model(c,m))});
   let connections = [];
   if (existsSync(file)) {
     // Do not silently erase connections if a credentials file needs repair.
@@ -152,7 +155,7 @@ export function createModelProviders({ directory, changed = () => {}, fetchImpl 
     const connection = withManaged().find(c => c.id === selection?.connectionId);
     const model = connection?.models.find(m => m.id === selection?.modelId);
     if (!connection || !model) fail('This API model is no longer available. Choose another model in the chat picker.');
-    return { connection, model };
+    return { connection, model:panel.model(connection,model) };
   }
   function headers(connection) {
     return {
@@ -190,7 +193,7 @@ export function createModelProviders({ directory, changed = () => {}, fetchImpl 
       if (connection.protocol !== 'anthropic' || !data.has_more) break;
       after = data.last_id; if (!after) break;
     }
-    const models = [...new Map(rows.filter(m => text(m.id, 256)).map(m => [m.id, { id: text(m.id, 256), name: text(m.display_name ?? m.name) || text(m.id, 256), contextMax: numeric(m.context_length ?? m.max_context_length ?? m.context_window), maxOutput: numeric(m.max_output_tokens ?? m.max_completion_tokens ?? m.top_provider?.max_completion_tokens), vision: modelReadsPictures(m), reasoning: modelSupportsReasoning(m) }])).values()];
+    const models = [...new Map(rows.filter(m => text(m.id, 256)).map(m => [m.id, { id: text(m.id, 256), name: text(m.display_name ?? m.name) || text(m.id, 256), contextMax: contextOfRow(m), maxOutput: numeric(m.max_output_tokens ?? m.max_completion_tokens ?? m.top_provider?.max_completion_tokens), vision: modelReadsPictures(m), reasoning: modelSupportsReasoning(m) }])).values()];
     return { models: models.sort((a, b) => a.name.localeCompare(b.name)) };
   }
   async function stream({ selection, message, history = [], systemPrompt = '', images = [], thinking, signal, onFrame }) {
@@ -206,15 +209,19 @@ export function createModelProviders({ directory, changed = () => {}, fetchImpl 
       : protocol === 'openai-responses'
         ? { model: model.id, input: messages, instructions: systemPrompt, stream: true, store: false }
         : { model: model.id, messages: [...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []), ...messages], stream: true, ...(['openai', 'deepseek', 'openrouter', 'google', 'moonshotai'].includes(connection.provider) ? { stream_options: { include_usage: true } } : {}) };
+    if(model.panel){const limit=model.panel.output;
+      if(protocol==='openai-responses') payload.max_output_tokens=limit;else payload.max_tokens=limit;
+    }
     // Match the native composer's effort names. Unknown support and other protocols keep provider defaults.
     const choice = typeof thinking === 'string' ? thinking.toLowerCase() : '';
-    const efforts = connectionReasoningEfforts(connection, { reasoning: model.reasoning ?? knownThinks(connection, model.id) });
+    const efforts = connectionReasoningEfforts(connection, { panel:model.panel,id: model.id, reasoning: model.reasoning ?? knownThinks(connection, model.id) });
     if (efforts && Object.hasOwn(efforts, choice)) {
       const effort = efforts[choice];
-      switch (connectionReasoningFormat(connection)) {
+      switch (protocol === 'openai-responses' ? 'responses' : model.panel?.format && model.panel.format!=='auto' ? model.panel.format : connectionReasoningFormat(connection)) {
         case 'strata':
           payload.chat_template_kwargs = { enable_thinking: choice !== 'off', ...(effort ? { reasoning_effort: effort } : {}) };
           break;
+        case 'responses':
         case 'openrouter':
           payload.reasoning = { effort };
           break;
@@ -293,6 +300,6 @@ export function createModelProviders({ directory, changed = () => {}, fetchImpl 
     onFrame({ type: 'done', ...result }); return result;
   }
   /** Connections WITH their keys, for the host's own agent bridge only; never serialised to a client. */
-  function withSecrets() { return withManaged().map(c => ({ ...c, models: c.models.map(m => ({ ...m })) })); }
-  return { list, save, remove, discover, resolve, stream, withSecrets };
+  function withSecrets() { return withManaged().map(effective); }
+  return { panel,effective,list, save, remove, discover, resolve, stream, withSecrets };
 }

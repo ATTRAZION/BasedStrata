@@ -240,6 +240,8 @@ export const INKLING_LOCAL_EFFORTS = Object.freeze({ off: null, low: 'low', medi
 /** Ling-3.2-Air has no thinking levels: Off sends none, every other word of the menu thinks ("high" is the one word that goes through). Thinking is off in a chat that never chose (the model's own default of this app). */
 export const LING32_LOCAL_EFFORTS = Object.freeze({ off: null, low: 'high', medium: 'high', high: 'high', max: 'high' });
 /** Qwen4-35B-A3B has four levels (Off, Low, High, X-High: the menu's Max is X-High, the Harness calls it max): the wire words are off, low, high and xhigh, never collapsed. Medium (an older chat's word) goes to high. */
+/** NemoChonk-Nano-95B-A7B has three levels, low / high (its default) / max; Off sends none (the model-settings block is left out), Medium goes to high. */
+export const NEMOCHONK_LOCAL_EFFORTS = Object.freeze({ off: null, low: 'low', medium: 'high', high: 'high', max: 'max' });
 export const QWEN4_LOCAL_EFFORTS = Object.freeze({ off: null, low: 'low', medium: 'high', high: 'high', max: 'xhigh' });
 /** The menu's words to the Harness's level names. */
 export const EFFORT_LEVEL = Object.freeze({ off: 'off', minimal: 'minimal', low: 'low', medium: 'medium', high: 'high', max: 'max' });
@@ -262,6 +264,11 @@ export function connectionReasoningFormat(conn) {
 }
 
 export function connectionReasoningEfforts(conn, model) {
+  const override=model.panel?.format;
+  if(override && override!=='auto')return ({responses:OPENROUTER_EFFORTS,openrouter:OPENROUTER_EFFORTS,strata:LOCAL_EFFORTS,deepseek:DEEPSEEK_EFFORTS,effort:EFFORT_API_LEVELS})[override]??null;
+  // CodexSale does not advertise the Responses reasoning levels for Astra.
+  if (conn.protocol === 'openai-responses' && /^https:\/\/codex\.sale\/v1\/?$/i.test(conn.baseUrl)
+      && model.id === 'gpt-6.3-astra' && model.reasoning !== false) return OPENROUTER_EFFORTS;
   const format = connectionReasoningFormat(conn);
   if (model.reasoning === false || (model.reasoning !== true && conn.reasoningFormat !== format)) return null;
   if (/^hy4-flash/i.test(String(model?.id ?? '')) && (format === 'strata' || format === 'effort')) return HY4_LOCAL_EFFORTS;
@@ -335,7 +342,7 @@ function hasEnabledSkills(skillsDir) {
 }
 
 export function buildProfile({ local = [], connections = [], gate = true, tools = NO_TOOLS_SETTINGS, skillsDir = null, proxyBase = null, searchMock = null, defaultLocalId = null, workingMemory = false, contextOptimizer = null, visualBrowser = null, cognitiveMemory = null }) {
-  const providers = {};
+  const providers = {}; const modelPanels=[];
   const env = {};
   const routes = [];
   const mcpEnv = {};
@@ -375,6 +382,7 @@ export function buildProfile({ local = [], connections = [], gate = true, tools 
     const isHy4Model = inst.arch === 'hy4flash' || /^hy4-flash/i.test(String(inst.modelId ?? ''));
     const isLingModel = inst.arch === 'ling32' || /^ling-3\.2-air/i.test(String(inst.modelId ?? ''));
     const isQwen4Model = inst.arch === 'qwen4exp_q4_lite' || /^qwen4-35b-a3b/i.test(String(inst.modelId ?? ''));
+    const isNemoModel = inst.arch === 'nemochonk' || /^nemochonk/i.test(String(inst.modelId ?? ''));
     providers[route] = {
       displayName: inst.label ? `Strata (local) ${inst.label}` : 'Strata (local)',
       api: 'openai-completions',
@@ -392,7 +400,7 @@ export function buildProfile({ local = [], connections = [], gate = true, tools 
         id: inst.modelId, name: inst.label || inst.modelId, contextWindow: context, maxTokens: localOutputBudget(context),
         input: inst.vision ? ['text', 'image'] : ['text'],
         reasoning: true,
-        reasoningEfforts: isHy4Model ? HY4_LOCAL_EFFORTS : isInklingModel ? INKLING_LOCAL_EFFORTS : isLingModel ? LING32_LOCAL_EFFORTS : isQwen4Model ? QWEN4_LOCAL_EFFORTS : LOCAL_EFFORTS,
+        reasoningEfforts: isNemoModel ? NEMOCHONK_LOCAL_EFFORTS : isHy4Model ? HY4_LOCAL_EFFORTS : isInklingModel ? INKLING_LOCAL_EFFORTS : isLingModel ? LING32_LOCAL_EFFORTS : isQwen4Model ? QWEN4_LOCAL_EFFORTS : LOCAL_EFFORTS,
       }],
     };
     addCompaction(route, inst.modelId, context, localOutputBudget(context));
@@ -432,6 +440,7 @@ export function buildProfile({ local = [], connections = [], gate = true, tools 
         ...(format === 'effort' ? { supportsReasoningEffort: true } : {}),
       } } : {}),
       models: conn.models.map(m => {
+        if(m.panel) modelPanels.push({provider:route,model:m.id,settings:m.panel,stats:m.panelStats});
         const reasoningEfforts = connectionReasoningEfforts(conn, m);
         return {
           id: m.id, name: m.name || m.id,
@@ -525,7 +534,7 @@ export function buildProfile({ local = [], connections = [], gate = true, tools 
     // Its web question names the search service the person chose (a keyed one only when its key is saved), and the person's switch skips the question.
     ...(gate ? [{ insert: [{ id: 'strata-gate', name: GATE_PLUGIN, config: { web: { provider: SEARCH_NAMES[keyed ?? 'builtin'], skipAsk: tools.webWithoutAsking === true }, blocked: tools.blockedFolders ?? [] } }] }] : []),
     // Compaction decides from what the model server measured, and its summary requests always fit the window (plugins/strata-context.mjs).
-    { insert: [{ id: 'strata-context', name: CONTEXT_PLUGIN, config: contextOptimizer?.enabled ? { contextOptimizer } : {} }] },
+    { insert: [{ id: 'strata-context', name: CONTEXT_PLUGIN, config: {modelPanels,...(contextOptimizer?.enabled ? { contextOptimizer } : {})} }] },
     ...(workingMemory ? [{ insert: [
       { id: 'strata-working-memory', name: WORKING_MEMORY_PLUGIN, config: {} },
       { id: 'strata-edit-recovery', name: EDIT_RECOVERY_PLUGIN, config: {} },

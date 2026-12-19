@@ -15,7 +15,8 @@
  * The plugin wraps the token meter and compaction stream once. At adapter preparation it also removes foreign reasoning from the
  * outgoing request, and for local models it sets the request's reply ceiling. The real Harness tests exercise these hooks.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
+import { project, size } from '../../model-panel.mjs';
 import { optimizeContext, savedContextOptimizer } from '../context-optimizer.mjs';
 import { replyCap } from '../reply-cut.mjs';
 import { densityOf, estimateMessage, estimateTools, isContextOverflow, MAX_DENSITY, pressureNow, promptTokensOf, splitMessages, summaryBudget, usageOfEvent, WINDOW_SLACK, withSummaryLanguage } from '../context-budget.mjs';
@@ -142,6 +143,24 @@ export function apply(ctx, config = {}) {
       if (paused()) throw new Error(pauseReason);
       let next = projectForeignReasoning(options);
       try {
+        const panel=config.modelPanels?.find(r=>r.provider===next.provider&&r.model===next.model);
+        if(panel && Array.isArray(next.tools)){
+          const msgs=next.messages??[],user=msgs.findLast(m=>m.role==='user')?.content;
+          const text=typeof user==='string'?user:Array.isArray(user)?user.map(x=>x.text).join(' '):'';
+          const tools=project(next.tools,panel.settings,text,panel.settings.context);
+          next={...next,tools};
+          if(!next.purpose&&panel.stats)try{writeFileSync(panel.stats,JSON.stringify({at:Date.now(),system:size(msgs.filter(m=>m.role==='system'))+size(next.systemPrompt||''),history:size(msgs.filter(m=>m.role!=='system')),tools:size(tools),count:tools.length}))}catch{}
+        }else if(!panel){
+        // The full REA catalogue can exhaust a 128K window before the first user turn.
+        // Project only the outbound declarations; leave sessions and other routes intact.
+        if (Array.isArray(next.tools) && next.tools.some(t => t.name?.startsWith('mcp__rea__'))) {
+          const target = this.modelOf(snapshot, next.provider, next.model);
+          if (target.api === 'openai-responses' && /^https:\/\/codex\.sale\/v1\/?$/i.test(target.baseUrl)
+              && target.contextWindow > 0 && JSON.stringify(next.tools).length / 3.5 > target.contextWindow / 2) {
+            next = { ...next, tools: next.tools.filter(t => !t.name.startsWith('mcp__rea__')) };
+          }
+        }
+        }
         if (isLocalRoute(options?.provider) && options.purpose === undefined) {
           const model = this.modelOf(snapshot, options.provider, options.model);
           const asked = options.maxTokens ?? model.maxTokens ?? 0;
