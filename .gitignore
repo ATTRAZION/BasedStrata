@@ -130,3 +130,8 @@ basalt-local.json
 
 # scratch folder of local audit scripts (never committed)
 _tmp_audit/
+
+# local agent notes, local Basalt config and manual file backups (never committed)
+.dsh/
+/app/basalt/
+*.bak-*
