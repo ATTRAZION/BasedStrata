@@ -91,6 +91,7 @@ import { createImageModels } from './image-models.mjs';
 import { createRuntimeModels } from './runtime-models.mjs';
 import { createNativeControl } from './native-control.mjs';
 import { BASALT_ID, createBasaltRuntime } from './basalt-runtime.mjs';
+import { buildRoutingAudit } from './routing-audit.mjs';
 import { writeCanaryReceipt } from './deployment-gate.mjs';
 import { ensureBasaltProfile } from './basalt-profile.mjs';
 import { createDownloads } from './downloads.mjs';
@@ -1825,6 +1826,10 @@ async function api(req, res, path, method, url) {
   }
 
   // --- health / setup -----------------------------------------------------
+  if (path === '/api/routing' && method === 'GET') {
+    if (!req.headers['x-strata-client']) return error(res, 403, 'Not allowed.');
+    return json(res, 200, buildRoutingAudit({ backend: currentBackend(), providers: modelProviders.list(), agent: agent.status(), basalt: basalt ? await basalt.state() : null, serving: serving.state() }));
+  }
   if (path === '/api/health') {
     return json(res, 200, {
       ok: true,

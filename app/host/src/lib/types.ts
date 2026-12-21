@@ -215,6 +215,15 @@ export interface EngineConfig {
   };
 }
 
+export interface RoutingAudit {
+  schema: 'basedstrata.routing-audit/1'; at: string;
+  agent: { state: string | null; harness: { version?: string | null } | null; runtime: { pid?: number; generation?: number } | null; routes: { route: string | null; kind: string | null; modelId: string | null; name: string | null; contextWindow: number | null }[]; activeTurns: number; pendingApprovals: number; paused: boolean };
+  ordinaryInference: { kind: string | null; name: string | null; baseUrl: string | null; models: string[] } | null;
+  connections: { id: string | null; name: string | null; provider: string | null; kind: string | null; baseUrl: string | null; protocol: string | null; apiKeySet: boolean; models: { id: string | null; name: string | null; contextMax: number | null; vision: boolean | null; reasoning: boolean | null }[] }[];
+  managedBasalt: { configured: boolean; running: boolean; loaded: boolean; loading: boolean; model: string | null; context: number | null; version: string | null; capabilities?: unknown } | null;
+  serving: { running: boolean; baseUrl: string | null; activeRequests: number; waitingRequests: number } | null;
+}
+
 export interface RuntimeModel {
   id:string; apiModelId:string; variantId:string; family:string; name:string; quant:string;
   gpuIds:string[]; loadedAt:string; status:'ready'; phase:MonitorState['phase'];
