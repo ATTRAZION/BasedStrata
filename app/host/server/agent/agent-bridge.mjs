@@ -34,8 +34,11 @@ import { engineKeepsTurnAlive } from './engine-progress.mjs';
 import { TurnGuard, GoalGuard, guardNote, GUARD_NOTES } from './turn-guard.mjs';
 import { ProgressGuard, answerSimilarity, CROSS_ROUND_SIMILARITY } from './progress-guard.mjs';
 import { requirementOf, StepEvidence } from './plan-brief.mjs';
+import { GoalStore, parseChecklist, goalChecklist, goalArtifacts, composeGoalObjective, checkArtifacts, missingArtifactText, writeJsonFile } from './goal-progress.mjs';
 import { cutNotice, cutNudge } from './reply-cut.mjs';
 import { MarkerStore, MAX_TOOL_FIXES, FIXING_STATUS, correctionText, endNote } from './tool-fix.mjs';
+import { turnReceipt, writeTurnReceipt } from './turn-receipt.mjs';
+import { runAutoReview, reviewCard, shouldAutoReview } from './auto-review.mjs';
 import { watchForWake } from './wake-watch.mjs';
 
 /**
@@ -208,6 +211,74 @@ export function createAgentBridge({ dataDir, componentsDir = null, bundledDir = 
   let starting = null;
   const chats = new Map();         // chatId -> { turn, route, routeGeneration }
   const plans = new PlanStore(join(root, 'plans.json'));
+  // Goals also live on disk: the checklist, the required files and enough state to go on after a restart.
+  const goalStore = new GoalStore(join(root, 'goals.json'));
+  const goalChecksFile = join(root, 'goal-checks.json');
+  const goalChecks = new Map();
+  function writeGoalChecks() {
+    try { writeJsonFile(goalChecksFile, Object.fromEntries(goalChecks)); } catch { /* the plugin simply has no check for this call */ }
+  }
+  function syncGoalChecks(sessionId, chatId, artifactsOverride = null) {
+    if (!sessionId || !chatId) return;
+    const record = goalStore.get(chatId);
+    if (!record || record.phase !== 'active') { goalChecks.delete(sessionId); writeGoalChecks(); return; }
+    let artifacts = artifactsOverride ?? record.artifacts ?? [];
+    if (record.planId) {
+      const plan = plans.get(chatId);
+      const at = plan ? plan.steps.findIndex(item => item.state !== 'done' && item.state !== 'skipped') : -1;
+      if (plan && at >= 0) artifacts = requirementOf(plan.steps[at]) ? [] : goalArtifacts(plan.steps[at].text + ' ' + (plan.steps[at].detail ?? ''), [], null);
+      else if (plan) artifacts = [];
+    }
+    if (!artifacts.length) { goalChecks.delete(sessionId); writeGoalChecks(); return; }
+    goalChecks.set(sessionId, { workspacePath: record.workspacePath, objective: record.objective, artifacts });
+    writeGoalChecks();
+  }
+  function clearGoalChecks(chatId) {
+    const sid = sessionMap[chatId]?.sessionId;
+    if (sid) goalChecks.delete(sid);
+    writeGoalChecks();
+  }
+  function beginGoalRecord(chatId, objective, { planId = null, workspacePath = null, mode = null, choice = null } = {}) {
+    const previous = goalStore.get(chatId);
+    const plan = planId ? plans.get(chatId) : null;
+    const clean = String(objective ?? '').trim();
+    const checklist = goalChecklist(clean, plan);
+    const artifacts = goalArtifacts(clean, checklist, plan);
+    return goalStore.save(chatId, {
+      objective: plan?.title ?? clean,
+      ...(planId ? { planId } : { planId: null }),
+      checklist, artifacts, phase: 'active', round: 0,
+      maxRounds: previous?.maxRounds ?? null,
+      workspacePath: workspacePath ?? previous?.workspacePath ?? sessionMap[chatId]?.cwd ?? null,
+      mode: mode ?? previous?.mode ?? null,
+      choice: choice ?? previous?.choice ?? null,
+      startedAt: previous?.startedAt ?? new Date().toISOString(),
+      autoResume: true,
+    });
+  }
+  function recordGoalView(chatId, view, goal, workspacePath = null) {
+    if (!view || !goal) return;
+    const previous = goalStore.get(chatId);
+    const plan = plans.get(chatId);
+    const planActive = plan && plan.goalStarted && ['running', 'paused', 'approved'].includes(plan.state) ? plan : null;
+    const objective = planActive ? plan.title : (previous?.objective || String(view.objective ?? '').trim());
+    const rawChecklist = planActive ? goalChecklist(objective, plan) : (previous?.checklist?.length ? previous.checklist : parseChecklist(objective));
+    const checklist = goal.phase === 'complete' ? rawChecklist.map(item => ({ ...item, done: true })) : rawChecklist;
+    goalStore.save(chatId, {
+      objective, checklist,
+      artifacts: previous?.artifacts?.length ? previous.artifacts : goalArtifacts(objective, checklist, null),
+      phase: goal.phase, round: Number(view.roundsStarted ?? previous?.round ?? 0) || 0,
+      maxRounds: view.maxGoalRounds ?? previous?.maxRounds ?? null,
+      ...(planActive ? { planId: plan.id } : {}),
+      ...(workspacePath ? { workspacePath } : {}),
+      ...(goal.phase === 'complete' || goal.phase === 'blocked' || goal.phase === 'paused' ? { autoResume: false } : {}),
+    });
+  }
+  function goalRecordView(record) {
+    if (!record) return null;
+    const phase = record.phase === 'active' ? 'paused' : record.phase;
+    return { objective: record.objective, ...(record.checklist?.length ? { checklist: record.checklist } : {}), ...(record.artifacts?.length ? { artifacts: record.artifacts } : {}), phase, round: record.round ?? 0, maxRounds: record.maxRounds ?? null };
+  }
   /** chatId -> messages the person typed while a goal ran: [{ id, text, at, deliverAt }]; delivered between steps or when the goal ends */
   const queues = new Map();
   const queueView = chatId => (queues.get(chatId) ?? []).map(({ id, text, at, deliverAt }) => ({ id, text, at, deliverAt }));
@@ -318,6 +389,7 @@ export function createAgentBridge({ dataDir, componentsDir = null, bundledDir = 
       proxyBase, searchMock, defaultLocalId: defaultLocalId(), workingMemory: env.STRATA_AGENT_WORKING_MEMORY !== '0', contextOptimizer: optimizer,
       visualBrowser: typeof visualBrowser === 'function' ? visualBrowser() : visualBrowser,
       cognitiveMemory: typeof cognitiveMemory === 'function' ? cognitiveMemory() : cognitiveMemory,
+      goalChecksFile,
     });
     profile.optimizerKey = optimizer?.enabled ? JSON.stringify(optimizer) : null;
     shapeTargets = profile.shapeTargets ?? {};
@@ -579,7 +651,7 @@ export function createAgentBridge({ dataDir, componentsDir = null, bundledDir = 
     c.wake = watch;
   }
 
-  async function runTurnInner(c, { chatId, message, workspacePath, choice = null, mode = null, history = [], onFrame, requestId = `req-${randomUUID()}`, signal, goal = null, thinking = null, thinkingBudget = 0, images = [], planTask = null, planRun = null, researchTopic = null, adopt = null }) {
+  async function runTurnInner(c, { chatId, message, workspacePath, choice = null, mode = null, history = [], onFrame, requestId = `req-${randomUUID()}`, signal, goal = null, thinking = null, thinkingBudget = 0, images = [], planTask = null, planRun = null, researchTopic = null, adopt = null, autoReview = true }) {
     // FIX-APP A6: every page that follows this turn is a subscriber: the one that started it and each one that takes it over (a second window on the same chat, a page that reloaded).
     // They all get every frame from the moment they joined; a page that leaves (its connection closed) drops out alone. Before, a page that took the turn over replaced the one
     // that had it, so the other window got nothing but the heartbeat until the turn ended (soak 11-18: the "stuck chats" whose frames had gone to the driver's page check).
@@ -822,7 +894,8 @@ export function createAgentBridge({ dataDir, componentsDir = null, bundledDir = 
       if (turn.stopping && !failure) projector.ended = turn.guard ? { kind: 'completed' } : { kind: 'aborted', reason: { kind: 'user' } };
       reporter.clear();
       const extra = [];
-      try { if (toolsRan) for (const d of tracker.sweep()) { emit(d); groups.addFile(d); } } catch { /* never blocks the end of a turn */ }
+      const sweptDeliverables = [];
+      try { if (toolsRan) for (const d of tracker.sweep()) { sweptDeliverables.push(d); emit(d); groups.addFile(d); } } catch { /* never blocks the end of a turn */ }
       if (workspacePath) folderClaims.end(workspacePath, chatId);
       groups.end();
       if (researchTopic && !failure && !turn.stopping) { const sources = parseSources(written.all); if (sources.length) extra.push({ type: 'research', topic: researchTopic, sources }); }
@@ -848,8 +921,22 @@ ${note.text}`, key: note.key, values: note.values, noteReason: 'cut' });
       }
       if (noteReason && !extra.some(f => f.type === 'plan' && f.event === 'proposed')) { const note = guardNote(noteReason); if (note) extra.push(note); }
       for (const f of extra) emit(f);
+      // A changed-file turn gets one bounded read-only reviewer on the same model. Plan, failed and stopped turns are excluded.
+      let review = null;
+      if (shouldAutoReview({ enabled: autoReview, mode: appliedMode, stopping: turn.stopping, failure, deliverables: sweptDeliverables })) {
+        emit({ type: 'review', review: { status: 'running', files: sweptDeliverables.map(file => file.path).filter(Boolean), summary: 'Reviewing changed files in read-only mode.', durationMs: null } });
+        const reviewResult = await runAutoReview({ runtime, cwd: workspacePath, provider, model: route.modelId, reasoningEffort: level,
+          goal: typeof goal === 'object' ? goal.objective ?? goal.title ?? message : goal ?? message, files: sweptDeliverables, timeoutMs: 30_000 });
+        review = reviewCard(reviewResult, sweptDeliverables);
+        emit({ type: 'review', review });
+      }
       // The answer speed of a turn on this computer is the engine's own (tokens it produced over its decode time, as the Monitor shows it).
       const engine = !failure && route.kind === 'local' ? await engineSpeedOf(route, projector) : null;
+      try {
+        const receipt = turnReceipt({ chatId, requestId, workspacePath, model: route.name, contextMax: route.contextWindow,
+          engine, startedAt: projector.startedAt, finishedAt: new Date().toISOString(), failure, stopping: turn.stopping, deliverables: sweptDeliverables, review });
+        writeTurnReceipt(join(dataDir, 'agent-receipts'), receipt);
+      } catch (error) { log(`agent · turn receipt failed: ${error.message}`); }
       const frames = failure ? [{ type: 'error', message: plainAgentFailure(failure), details: failure, code: 'AGENT_STOPPED' }] : projector.finish({ model: route.name, contextMax: route.contextWindow, engine });
       if (!failure && emptyCompletion && !turn.stopping) {
         const key = GUARD_NOTES[projector.tools.size > 0 ? 'work-only' : 'empty'];
@@ -865,7 +952,7 @@ ${note.text}`, key: note.key, values: note.values, noteReason: 'cut' });
       for (const f of frames.slice(-1)) emit(f);
       c.turn = null;
       // What a page that was away needs to show the end of this turn (attach, below).
-      c.last = { wake: !!adopt, taken: isAttached(), replayed: false, evicted: false, requestId, sessionId, mode: appliedMode, model: route.name, contextMax: route.contextWindow, remoteModel: route.kind === 'api', content: hideDeltas ? '' : written.all.slice(0, 4_000_000), reasoning: written.reasoning, cards: [...projector.tools.values()].filter(t => t.card).map(t => t.card), agents: [...turn.children.values()].map(child => child.cp.agent()), followUps: turn.followUps, closingNotes: extra.filter(f => f.type === 'delta' && f.own).map(({ own, ...frame }) => frame), terminal };
+      c.last = { wake: !!adopt, taken: isAttached(), replayed: false, evicted: false, requestId, sessionId, mode: appliedMode, model: route.name, contextMax: route.contextWindow, remoteModel: route.kind === 'api', content: hideDeltas ? '' : written.all.slice(0, 4_000_000), reasoning: written.reasoning, cards: [...projector.tools.values()].filter(t => t.card).map(t => t.card), agents: [...turn.children.values()].map(child => child.cp.agent()), followUps: turn.followUps, review, closingNotes: extra.filter(f => f.type === 'delta' && f.own).map(({ own, ...frame }) => frame), terminal };
       // every reply the agent started by itself that no page took is kept, not only the last one: two background commands that finish while the app is closed both reach the chat
       if (c.last.wake && !c.last.taken) c.woken = [...(c.woken ?? []).filter(w => !w.taken), c.last].slice(-WOKEN_KEPT);
       noteRetainedLast(chatId);
@@ -925,13 +1012,15 @@ ${note.text}`, key: note.key, values: note.values, noteReason: 'cut' });
       if (!reason || turn.guard || turn.finished || turn.stopping) return;
       turn.guard = reason;
       log(`agent · turn guard: ${reason} (searches ${guard?.searches ?? 0}, failed in a row ${guard?.failedInARow ?? 0}, plan rewrites ${guard?.rewrites ?? 0})`);
-      if (process.env.STRATA_TURN_GUARD !== 'stop' && ADVISORY_REASONS.has(reason)) {
-        const note = guardNote('spin-advisory');
-        if (note) emit(note);
-        log(`agent · turn guard advised (${reason}); the run continues — STRATA_TURN_GUARD=stop restores the old hard stop`);
-        return;
-      }
+      if (adviseGuard(reason)) return;
       void stop(chatId).catch(() => {});
+    }
+    function adviseGuard(reason) {
+      if (process.env.STRATA_TURN_GUARD === 'stop' || !ADVISORY_REASONS.has(reason)) return false;
+      const note = guardNote('spin-advisory');
+      if (note) emit(note);
+      log(`agent · turn guard advised (${reason}); the run continues — STRATA_TURN_GUARD=stop restores the old hard stop`);
+      return true;
     }
 
     function handle(item) {
@@ -1174,7 +1263,11 @@ ${note.text}`, key: note.key, values: note.values, noteReason: 'cut' });
             showFollowUp(followUp);
             if (!turn.parentOpen) armSettle();
           }
-          if (d.source?.kind === 'goal' && Number.isInteger(d.source.round)) { turn.goalRound = d.source.round; void announceGoal(); }
+          if (d.source?.kind === 'goal' && Number.isInteger(d.source.round)) {
+            turn.goalRound = d.source.round;
+            if (goalStore.get(chatId)) goalStore.save(chatId, { round: d.source.round, phase: 'active' });
+            void announceGoal();
+          }
         }
         // falls through
         case 'agent/inbox/spliced': {
@@ -1223,6 +1316,10 @@ ${note.text}`, key: note.key, values: note.values, noteReason: 'cut' });
         p.state = 'paused';
       });
       const updated = plans.get(chatId);
+      if (updated && goalStore.get(chatId)) {
+        goalStore.save(chatId, { objective: updated.title, checklist: goalChecklist(updated.title, updated), artifacts: goalArtifacts(updated.title, [], updated), phase: updated.state === 'done' ? 'complete' : 'paused', autoResume: false });
+        syncGoalChecks(sessionId, chatId, []);
+      }
       if (at >= 0) out.push(stepFrame(updated, at));
       out.push(publishPlan(updated.state === 'done' ? 'done' : 'paused', updated));
       return out;
@@ -1233,8 +1330,14 @@ ${note.text}`, key: note.key, values: note.values, noteReason: 'cut' });
       if (updatePaused) return;
       plans.update(chatId, p => { p.state = 'running'; p.goalStarted = true; p.steps[index].state = 'running'; });
       const now = plans.get(chatId);
+      const checklist = goalChecklist(now.title, now);
+      const artifacts = goalArtifacts(now.title, [], now);
+      goalStore.save(chatId, { objective: now.title, planId: now.id, checklist, artifacts, phase: 'active', autoResume: true, workspacePath, mode: appliedMode, choice });
+      syncGoalChecks(sessionId, chatId);
       if (planBrief) turn.plan.evidence = new StepEvidence(workspacePath, requirementOf(now.steps[index]));
-      const objective = stepObjective(now, index, planBrief);
+      const step = now.steps[index];
+      const stepArtifacts = requirementOf(step) ? [] : goalArtifacts(step.text + ' ' + (step.detail ?? ''), [], null);
+      const objective = composeGoalObjective(stepObjective(now, index, planBrief), [{ id: 'step', text: step.text, done: false }], stepArtifacts);
       await boundedRpc(runtime, 'goals/create', { agentId: sessionId, request: { objective } });
       if (turn.finished || turn.stopping) return;
       written.step = ''; written.stepAt = Date.now();
@@ -1278,6 +1381,11 @@ ${note.text}`, key: note.key, values: note.values, noteReason: 'cut' });
       emit({ type: 'delta', own: true, text: `\n\n${stepLine(at, now.steps.length, now.steps[at].text, 'done')}\n` });
       const next = currentStep(now);
       emit(publishPlan(next < 0 ? 'done' : 'step', next < 0 ? (plans.update(chatId, p => { p.state = 'done'; }), plans.get(chatId)) : now));
+      const savedPlan = plans.get(chatId);
+      if (savedPlan && goalStore.get(chatId)) {
+        goalStore.save(chatId, { objective: savedPlan.title, checklist: goalChecklist(savedPlan.title, savedPlan), artifacts: goalArtifacts(savedPlan.title, [], savedPlan), phase: savedPlan.state === 'done' ? 'complete' : 'active', ...(savedPlan.state === 'done' ? { autoResume: false } : {}) });
+        syncGoalChecks(sessionId, chatId);
+      }
       await deliverQueued(at + 1);
       if (turn.stopping || turn.finished) return true;
       if (next < 0) return false;
@@ -1432,6 +1540,10 @@ ${note.text}
       const view = await goalGet();
       if (turn.finished && !final) return;
       const goal = goalObject(view, chatId);
+      if (view && goal) {
+        recordGoalView(chatId, view, goal, workspacePath);
+        syncGoalChecks(sessionId, chatId);
+      }
       emit({ type: 'goal', goal });
       onGoal(chatId, goal);
       if (!final && goal && goal.phase === 'active' && turn.goalRound) reporter.set({ phase: 'goal', code: 'goal-step', text: 'Working on the goal…', args: { round: turn.goalRound, max: goal.maxRounds } });
@@ -1474,9 +1586,11 @@ ${note.text}
       // A goal run has no prompt of its own: the Harness's goal driver starts the rounds. Everything from now on is ours.
       turn.live = true; turn.goalRun = true;
       try {
+        const saved = goalStore.get(chatId);
         if (planRun) {
           const plan = plans.get(chatId);
           if (!plan || plan.id !== planRun.planId) throw new AgentUnavailable('That plan is no longer there. Ask for a new one with /plan.', 'plan-gone');
+          goalStore.save(chatId, { objective: plan.title, planId: plan.id, checklist: goalChecklist(plan.title, plan), artifacts: goalArtifacts(plan.title, [], plan), workspacePath, mode: appliedMode, choice, phase: 'active', autoResume: true });
           turn.plan = { id: plan.id, once: !!planRun.once };
           const at = currentStep(plan);
           if (at < 0) throw new AgentUnavailable('Every step of this plan is already done.', 'plan-done');
@@ -1484,11 +1598,15 @@ ${note.text}
           if (goal.action === 'resume' && plan.goalStarted && !recheck) {
             if (planBrief) turn.plan.evidence = new StepEvidence(workspacePath, requirementOf(plan.steps[at]));
             plans.update(chatId, p => { p.state = 'running'; p.steps[at].state = 'running'; });
-            await startGoal(runtime, sessionId, goal);
+            await startGoal(runtime, sessionId, goal, chatId);
+            syncGoalChecks(sessionId, chatId);
             emit(publishPlan('step', plans.get(chatId)));
           } else await startStep(plan, at);
         } else {
-          await startGoal(runtime, sessionId, goal);
+          if (goal.action === 'create' || !saved) beginGoalRecord(chatId, goal.objective ?? saved?.objective ?? '', { workspacePath, mode: appliedMode, choice });
+          else goalStore.save(chatId, { workspacePath, mode: appliedMode, choice });
+          await startGoal(runtime, sessionId, goal, chatId);
+          syncGoalChecks(sessionId, chatId);
         }
       } catch (e) { finishTurn(e instanceof AgentUnavailable ? e.message : plainGoalError(e)); return { error: true }; }
       reporter.set({ phase: 'waiting', code: 'reading-prompt', text: 'Reading your message…' });
@@ -1528,14 +1646,37 @@ ${note.text}
   // -- /goal -----------------------------------------------------------------------------------------------
 
   /** Create or resume the chat's goal; the Harness's goal driver then runs the rounds by itself. */
-  async function startGoal(runtime, sessionId, goal) {
+  async function startGoal(runtime, sessionId, goal, chatId = null) {
+    const record = chatId ? goalStore.get(chatId) : null;
+    const plan = record?.planId && chatId ? plans.get(chatId) : null;
+    const at = plan ? plan.steps.findIndex(item => item.state !== 'done' && item.state !== 'skipped') : -1;
+    let baseObjective = record?.objective ?? goal.objective;
+    let checklist = record?.checklist ?? [];
+    let artifacts = record?.artifacts ?? [];
+    if (plan && at >= 0) {
+      const step = plan.steps[at];
+      baseObjective = stepObjective(plan, at, planBrief);
+      checklist = [{ id: 'step', text: step.text, done: false }];
+      artifacts = requirementOf(step) ? [] : goalArtifacts(step.text + ' ' + (step.detail ?? ''), [], null);
+    }
+    const objective = record ? composeGoalObjective(baseObjective, checklist, artifacts) : goal.objective;
     if (goal.action === 'create') {
-      const request = { objective: goal.objective, ...(goal.maxRounds ? { maxGoalRounds: goal.maxRounds } : {}) };
+      const request = { objective, ...(goal.maxRounds ? { maxGoalRounds: goal.maxRounds } : {}) };
       await boundedRpc(runtime, 'goals/create', { agentId: sessionId, request });
+      if (chatId && record) goalStore.save(chatId, { phase: 'active', autoResume: true, sessionId });
       return;
     }
     const current = await boundedRpc(runtime, 'goals/get', { agentId: sessionId });
-    if (!current) throw new AgentUnavailable('There is no goal to continue. Start one with /goal followed by what you want done.', 'goal-none');
+    if (!current) {
+      if (record) {
+        const request = { objective, ...(record.maxRounds ? { maxGoalRounds: record.maxRounds } : {}) };
+        await boundedRpc(runtime, 'goals/create', { agentId: sessionId, request });
+        goalStore.save(chatId, { phase: 'active', autoResume: true, sessionId });
+        return;
+      }
+      throw new AgentUnavailable('There is no goal to continue. Start one with /goal followed by what you want done.', 'goal-none');
+    }
+    if (chatId && record) goalStore.save(chatId, { phase: 'active', autoResume: true, sessionId });
     await boundedRpc(runtime, 'goals/resume', { agentId: sessionId, ref: { id: current.id, revision: current.revision } });
   }
 
@@ -1544,7 +1685,11 @@ ${note.text}
       const current = await boundedRpc(runtime, 'goals/get', { agentId: sessionId }, signal);
       if (current && current.phase === 'active') {
         await boundedRpc(runtime, 'goals/pause', { agentId: sessionId, ref: { id: current.id, revision: current.revision } }, signal);
-        if (chatId) onGoal(chatId, goalObject(await boundedRpc(runtime, 'goals/get', { agentId: sessionId }, signal).catch(() => undefined)));
+        if (chatId) {
+          if (goalStore.get(chatId)) goalStore.save(chatId, { phase: 'paused', autoResume: false });
+          syncGoalChecks(sessionId, chatId);
+          onGoal(chatId, goalObject(await boundedRpc(runtime, 'goals/get', { agentId: sessionId }, signal).catch(() => undefined), chatId) ?? goalRecordView(goalStore.get(chatId)));
+        }
       }
     } catch { /* no goal service, or nothing to pause */ }
   }
@@ -1559,14 +1704,30 @@ ${note.text}
     const at = running ? running.steps.findIndex(x => x.state !== 'done' && x.state !== 'skipped') : -1;
     const step = running && at >= 0 ? { index: at + 1, total: running.steps.length, text: running.steps[at].text } : null;
     if (planBrief && running?.state === 'paused' && at >= 0 && phase === 'complete' && requirementOf(running.steps[at])) phase = 'paused';
-    return { objective: step ? running.title : String(view.objective ?? ''), ...(step ? { step } : {}), phase, round: view.roundsStarted ?? 0, maxRounds: view.maxGoalRounds ?? null, ...(phase === 'blocked' ? { blocked: plainBlocker(view.blockedReason) } : {}) };
+    const record = chatId ? goalStore.get(chatId) : null;
+    const objective = step ? running.title : (record?.objective || String(view.objective ?? ''));
+    const checklist = running ? goalChecklist(running.title, running) : (record?.checklist?.length ? record.checklist : parseChecklist(objective));
+    const artifacts = record?.artifacts ?? [];
+    return {
+      objective, ...(step ? { step } : {}),
+      ...(checklist.length ? { checklist } : {}),
+      ...(artifacts.length ? { artifacts } : {}),
+      phase, round: view.roundsStarted ?? 0, maxRounds: view.maxGoalRounds ?? null,
+      ...(phase === 'blocked' ? { blocked: plainBlocker(view.blockedReason) } : {}),
+    };
   }
 
-  /** The goal of a chat now, from the Harness (null: none, or the agent is not running). */
+  /** The goal of a chat now: live from the Harness, or its saved state after a restart. */
   async function goalState(chatId) {
     const known = sessionMap[chatId]?.sessionId;
-    if (!known || !rt?.hp.running) return null;
-    return goalObject(await rt.gw.rpc('goals/get', { agentId: known }).catch(() => undefined), chatId);
+    let view = null;
+    if (known && rt?.hp.running) view = await rt.gw.rpc('goals/get', { agentId: known }).catch(() => undefined);
+    if (view) {
+      const goal = goalObject(view, chatId);
+      recordGoalView(chatId, view, goal, goalStore.get(chatId)?.workspacePath ?? null);
+      return goalObject(view, chatId);
+    }
+    return goalRecordView(goalStore.get(chatId));
   }
 
   /** Pause, edit or remove the goal from the goal bar. Instant; resume runs rounds and goes through the chat stream. */
@@ -1578,12 +1739,22 @@ ${note.text}
     if (!current) throw new AgentUnavailable('There is no goal in this chat yet.', 'goal-none');
     const ref = { id: current.id, revision: current.revision };
     try {
-      if (action === 'pause') { if (current.phase === 'active') await rt.gw.rpc('goals/pause', { agentId: known, ref }); }
-      else if (action === 'clear') await rt.gw.rpc('goals/clear', { agentId: known, ref });
-      else if (action === 'edit') {
+      if (action === 'pause') {
+        if (current.phase === 'active') await rt.gw.rpc('goals/pause', { agentId: known, ref });
+        if (goalStore.get(chatId)) { goalStore.save(chatId, { phase: 'paused', autoResume: false }); syncGoalChecks(known, chatId); }
+      } else if (action === 'clear') {
+        await rt.gw.rpc('goals/clear', { agentId: known, ref });
+        goalStore.remove(chatId); clearGoalChecks(chatId);
+      } else if (action === 'edit') {
         const objective = String(text ?? '').trim().slice(0, 4000);
         if (!objective) throw new AgentUnavailable('A goal needs a few words about what you want done.', 'goal-text');
-        await rt.gw.rpc('goals/edit', { agentId: known, ref, request: { objective } });
+        const checklist = parseChecklist(objective);
+        const artifacts = goalArtifacts(objective, checklist, null);
+        const composed = composeGoalObjective(objective, checklist, artifacts);
+        await rt.gw.rpc('goals/edit', { agentId: known, ref, request: { objective: composed } });
+        const previous = goalStore.get(chatId);
+        goalStore.save(chatId, { objective, checklist, artifacts, phase: 'active', autoResume: previous?.autoResume !== false, ...(previous?.workspacePath ? {} : { workspacePath: sessionMap[chatId]?.cwd ?? null }) });
+        syncGoalChecks(known, chatId);
       } else throw new AgentUnavailable('That goal action is not known.', 'goal-action');
     } catch (e) { throw e instanceof AgentUnavailable ? e : new AgentUnavailable(plainGoalError(e), 'goal-failed', e.message); }
     if (action === 'clear') { const plan = plans.get(chatId); if (plan && ['running', 'paused'].includes(plan.state)) { plans.update(chatId, p => { p.state = 'stopped'; for (const st of p.steps) if (st.state === 'running') st.state = 'pending'; }); onPlan(chatId, 'stopped', planView(plans.get(chatId))); } }
@@ -1624,28 +1795,57 @@ ${note.text}
     const quick = ['', 'clear', 'pause', 'edit', 'complete'].includes(verb) || (verb === 'status');
     let runtime = rt;
     if (quick) {
-      if (!known || !runtime?.hp.running) return say(verb === '' || verb === 'status' ? describeGoal(null) : 'There is no goal in this chat yet.');
-      const current = await runtime.gw.rpc('goals/get', { agentId: known }).catch(() => undefined);
+      const saved = goalStore.get(chatId);
+      const current = known && runtime?.hp.running ? await runtime.gw.rpc('goals/get', { agentId: known }).catch(() => undefined) : null;
       const ref = current ? { id: current.id, revision: current.revision } : null;
+      if (verb === '' || verb === 'status') return say(describeGoal(current ?? goalRecordView(saved)));
+      if (!ref && !saved) return say('There is no goal in this chat yet.');
       try {
-        if (verb === '' || verb === 'status') return say(describeGoal(current));
-        if (!ref) return say('There is no goal in this chat yet.');
-        if (verb === 'clear') { await runtime.gw.rpc('goals/clear', { agentId: known, ref }); return say('The goal is cleared.'); }
-        if (verb === 'pause') {
-          if (current.phase === 'active') await runtime.gw.rpc('goals/pause', { agentId: known, ref });
-          return say(describeGoal(await runtime.gw.rpc('goals/get', { agentId: known })));
+        if (verb === 'clear') {
+          if (ref) await runtime.gw.rpc('goals/clear', { agentId: known, ref });
+          goalStore.remove(chatId); clearGoalChecks(chatId);
+          const plan = plans.get(chatId);
+          if (plan && ['running', 'paused'].includes(plan.state)) {
+            plans.update(chatId, p => { p.state = 'stopped'; for (const st of p.steps) if (st.state === 'running') st.state = 'pending'; });
+            onPlan(chatId, 'stopped', planView(plans.get(chatId)));
+          }
+          onGoal(chatId, null);
+          return say('The goal is cleared.');
         }
-        if (verb === 'complete') { await runtime.gw.rpc('goals/complete', { agentId: known, ref }); return say('The goal is marked complete.'); }
+        if (verb === 'pause') {
+          if (ref && current.phase === 'active') await runtime.gw.rpc('goals/pause', { agentId: known, ref });
+          if (saved) goalStore.save(chatId, { phase: 'paused', autoResume: false });
+          if (known) syncGoalChecks(known, chatId);
+          const next = goalRecordView(goalStore.get(chatId));
+          if (next) onGoal(chatId, next);
+          return say(describeGoal(next));
+        }
+        if (verb === 'complete') {
+          if (ref) await runtime.gw.rpc('goals/complete', { agentId: known, ref });
+          if (saved) {
+            goalStore.save(chatId, { phase: 'complete', autoResume: false, checklist: (saved.checklist ?? []).map(item => ({ ...item, done: true })) });
+            if (known) syncGoalChecks(known, chatId);
+            onGoal(chatId, goalRecordView(goalStore.get(chatId)));
+          }
+          return say('The goal is marked complete.');
+        }
         if (verb === 'edit') {
           if (!rest) return say('Type /goal edit followed by the new wording of the goal.');
-          await runtime.gw.rpc('goals/edit', { agentId: known, ref, request: { objective: rest } });
+          const checklist = parseChecklist(rest);
+          const artifacts = goalArtifacts(rest, checklist, null);
+          if (ref) await runtime.gw.rpc('goals/edit', { agentId: known, ref, request: { objective: composeGoalObjective(rest, checklist, artifacts) } });
+          if (saved || ref) {
+            goalStore.save(chatId, { objective: rest, checklist, artifacts, phase: 'active', autoResume: saved?.autoResume !== false });
+            if (known) syncGoalChecks(known, chatId);
+            onGoal(chatId, goalRecordView(goalStore.get(chatId)));
+          }
           return say(`The goal now reads: "${rest}".`);
         }
       } catch (e) { return say(plainGoalError(e)); }
     }
     if (verb === 'resume') {
       const plan = plans.get(chatId);
-      const goalPlan = plan && plan.goalStarted && plan.state === 'paused' ? { planId: plan.id } : null;
+      const goalPlan = plan && plan.goalStarted && ['paused', 'running', 'approved'].includes(plan.state) ? { planId: plan.id } : null;
       return runTurn({ ...options, goal: { action: 'resume' }, ...(goalPlan ? { planRun: goalPlan } : {}) });
     }
     // A goal whose own words hold numbered points ("1. ... 2. ... 3. ...") runs point by point, each one reported.
@@ -2322,7 +2522,27 @@ ${note.text}
     }
   }
 
+  /** After a restart: continue goals that were active and not paused by the person. */
+  async function resumeSavedGoals() {
+    if (updatePaused || (starting && !rt?.hp.running)) return;
+    for (const record of goalStore.listResumable()) {
+      const c = chats.get(record.chatId);
+      if (c?.turn || c?.starting) continue;
+      const plan = plans.get(record.chatId);
+      if (plan && ['done', 'rejected', 'stopped'].includes(plan.state)) {
+        goalStore.save(record.chatId, { phase: plan.state === 'done' ? 'complete' : 'paused', autoResume: false });
+        continue;
+      }
+      const planRun = plan && plan.goalStarted && record.planId === plan.id && ['running', 'paused', 'approved'].includes(plan.state) ? { planId: plan.id } : null;
+      try {
+        await runTurn({ chatId: record.chatId, message: '', workspacePath: record.workspacePath, choice: record.choice ?? null, mode: record.mode ?? 'manual', onFrame: () => {}, goal: { action: 'resume' }, ...(planRun ? { planRun } : {}) });
+      } catch (e) { log(`goal · could not continue "${record.objective}" after a restart: ${e.message}`); }
+    }
+  }
+  const autoResumeTimer = after(2500, () => { void resumeSavedGoals(); });
+
   async function close() {
+    clearTimeout(autoResumeTimer);
     clearIdleReap();
     for (const c of chats.values()) { c.wake?.close(); c.wake = null; }
     const r = rt; rt = null;
@@ -2349,7 +2569,7 @@ ${note.text}
       ?? null;
   }
 
-  return { prepareForUpdate, resumeAfterUpdate, compactCommand, messageHelper, stopHelper, helperState, answerQuestion, goalState, goalControl, harnessDir, status, turnOf, runningTurns, wokenTurns, attach, runTurn, goalCommand, planCommand, researchCommand, llmTarget, noteToolMarker, setPlanBriefing, resetSession, reopenPlan, skipStep, planGoal, planControl, planState, steerMessage, queueMessage, cancelQueued, takeQueue, forget, approve, setMode, stop, pendingFor, pendingAll, close, sessionOf: chatId => sessionMap[chatId]?.sessionId ?? null, workingFolder: chatId => sessionMap[chatId]?.cwd ?? null, isRunning: chatId => !!chats.get(chatId)?.turn, _debug: () => ({ rt, sessionMap, chats }) };
+  return { prepareForUpdate, resumeAfterUpdate, compactCommand, messageHelper, stopHelper, helperState, answerQuestion, goalState, goalControl, harnessDir, status, turnOf, runningTurns, wokenTurns, attach, runTurn, goalCommand, planCommand, researchCommand, llmTarget, noteToolMarker, setPlanBriefing, resetSession, reopenPlan, skipStep, planGoal, planControl, planState, steerMessage, queueMessage, cancelQueued, takeQueue, forget, approve, setMode, stop, pendingFor, pendingAll, close, sessionOf: chatId => sessionMap[chatId]?.sessionId ?? null, workingFolder: chatId => sessionMap[chatId]?.cwd ?? null, isRunning: chatId => !!chats.get(chatId)?.turn, resumeSavedGoals, _debug: () => ({ rt, sessionMap, chats, goalStore }) };
 }
 
 /** A goal that stopped by itself, in words. */

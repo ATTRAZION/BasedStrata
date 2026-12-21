@@ -7280,6 +7280,15 @@ textarea {
 .goalbar[data-phase='blocked'] .goalbar__state { color: var(--st-warn-text); }
 .goalbar[data-phase="complete"] > svg { color: var(--st-accent-text); }
 .goalbar .st-btn--icon { width: 28px; height: 28px; }
+.goalbar__progress { flex: none; height: 22px; padding: 0 7px; border: 1px solid var(--st-line); border-radius: var(--st-r-pill); background: var(--st-surface); color: var(--st-ink-soft); font: inherit; font-size: var(--st-fs-xs); font-variant-numeric: tabular-nums; cursor: pointer; }
+.goalbar__progress:hover { color: var(--st-ink); border-color: var(--st-accent); }
+.goalbar__panel { margin: -8px 14px 0; padding: 10px 14px 12px; border: 1px solid var(--st-line); border-top: 0; border-radius: 0 0 var(--st-r-md) var(--st-r-md); background: var(--st-surface-2); color: var(--st-ink-soft); font-size: var(--st-fs-sm); display: flex; flex-direction: column; gap: 8px; }
+.goalbar__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.goalbar__list li { display: flex; gap: 6px; align-items: baseline; overflow-wrap: anywhere; }
+.goalbar__list li[data-done="true"] { color: var(--st-ink-muted); }
+.goalbar__files { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: var(--st-fs-xs); }
+.goalbar__files span { font-family: var(--st-font-mono); overflow-wrap: anywhere; }
+.goalbar__files span[data-missing="true"] { color: var(--st-warn-text); }
 
 /* ---- Time-skip: working in the chat ---- */
 .tsw { border: 1px solid var(--st-line); border-radius: var(--st-r-lg); background: var(--st-surface); overflow: hidden; margin: 6px 0; }
@@ -7894,3 +7903,14 @@ button.sent-quote__label { text-decoration: underline; text-underline-offset: 2p
 .chat-folder-pill:hover:not(:disabled) { background: var(--st-surface); border-color: var(--st-accent); color: var(--st-ink); }
 .chat-folder-pill:disabled { opacity: .6; cursor: default; }
 @media (prefers-reduced-motion: reduce) { .stage-card__pulse, .stage-card__dot, .chat-folder-pill { animation: none; transition: none; } }
+
+.review-card { margin: 8px 0 10px; padding: 10px 12px; border: 1px solid var(--st-line); border-radius: 12px; background: var(--st-surface-2); color: var(--st-ink-soft); }
+.review-card[data-state='running'] { border-color: var(--st-accent); }
+.review-card[data-state='failed'], .review-card[data-state='timed-out'] { border-color: var(--st-warn); }
+.review-card__head { display: flex; align-items: center; gap: 7px; color: var(--st-ink); }
+.review-card__head .xs { margin-left: auto; }
+.review-card p { margin: 6px 0 0; white-space: pre-wrap; }
+.review-card__files { margin-top: 7px; font-size: var(--st-fs-xs); }
+.review-card__files summary { cursor: pointer; color: var(--st-accent-text); }
+.review-card__files ul { margin: 6px 0 0 18px; padding: 0; }
+.review-card__files li { margin: 2px 0; }

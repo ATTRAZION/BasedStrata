@@ -1073,6 +1073,23 @@ export function toggleArchive(id: string, nowIso = new Date().toISOString()) {
   set({ sessions });
 }
 
+/** Archive every unarchived chat of one workspace. Returns how many chats moved to the archive. */
+export function archiveWorkspaceSessions(workspaceId: string, nowIso = new Date().toISOString()): number {
+  const workspace = state.workspaces.find(w => w.id === workspaceId);
+  if (!workspace) return 0;
+  const paths = new Set([workspace.path, ...(workspace.aliases ?? [])]);
+  let count = 0;
+  const sessions = state.sessions.map((s) => {
+    if (s.archived || !paths.has(s.workspace)) return s;
+    count++;
+    return { ...s, archived: true, archivedAt: nowIso };
+  });
+  if (!count) return 0;
+  persistSessions(sessions);
+  set({ sessions });
+  return count;
+}
+
 export function togglePin(id: string) {
   const sessions = state.sessions.map((s) => (s.id === id ? { ...s, pinned: !s.pinned } : s));
   persistSessions(sessions);
@@ -1800,6 +1817,13 @@ export function selectSession(id: string) {
 export function markRead(id: string) {
   const at = new Date().toISOString();
   const sessions = state.sessions.map((s) => (s.id === id ? { ...s, lastReadAt: at } : s));
+  persistSessions(sessions);
+  set({ sessions });
+}
+
+/** Marks a conversation unread: it keeps its unread dot until opened again. */
+export function markUnread(id: string) {
+  const sessions = state.sessions.map((s) => (s.id === id ? { ...s, lastReadAt: undefined } : s));
   persistSessions(sessions);
   set({ sessions });
 }
@@ -2611,6 +2635,9 @@ export async function sendMessage(text: string, options: { fromLoop?: boolean; g
         } else if (type === 'skills-used') {
           const skills = readSkills(frame);
           if (skills.length) patchAssistant(m => ({ ...m, skills }));
+        } else if (type === 'review') {
+          const review = frame.review as ChatMessage['review'];
+          if (review && typeof review.summary === 'string' && Array.isArray(review.files)) patchAssistant(m => ({ ...m, review: { ...review, files: review.files.map(String).slice(0, 32) } }));
         } else if (type === 'activity-group') {
           const group = readGroup(frame);
           if (group) patchAssistant(m => ({ ...m, blocks: upsertGroup(m.blocks ?? (m.content ? appendText(undefined, m.content) : undefined), group) }));

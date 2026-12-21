@@ -60,6 +60,7 @@ import * as serving from './serving.mjs';
 import { createRequestGuard } from './request-guard.mjs';
 import * as store from './store.mjs';
 import { createChatStore, drainChatStore, storeFailure, validChatId } from './chat-store.mjs';
+import { searchChatSessions, chatTimeline, referenceFromSession } from './chat-search.mjs';
 import { busyHelper, createHelperRecords, recordFor, validHelperId } from './chat-helper-records.mjs';
 import { makePrivateDir } from './private-file.mjs';
 import * as supervisor from './supervisor.mjs';
@@ -1271,6 +1272,25 @@ async function api(req, res, path, method, url) {
   // --- chats: one file each in the data folder -----------------------------
   // Not held back by a model folder move: saving a chat has nothing to do with the models. A page must name itself (x-strata-client), which
   // a web page from another site cannot do without the browser asking the host first.
+  // Local chat search and references never leave the host. They require the same client marker as chat persistence.
+  if (path === '/api/chats/search' && method === 'GET') {
+    if (!req.headers['x-strata-client']) return error(res, 403, 'Not allowed.');
+    return json(res, 200, { query: url.searchParams.get('q') ?? '', results: await searchChatSessions({ store: chatStore, query: url.searchParams.get('q') ?? '', limit: url.searchParams.get('limit') }) });
+  }
+  if (path === '/api/chats/timeline' && method === 'GET') {
+    if (!req.headers['x-strata-client']) return error(res, 403, 'Not allowed.');
+    const session = await savedChat(url.searchParams.get('sessionId') ?? '');
+    if (!session) return error(res, 404, 'No such chat.');
+    return json(res, 200, { sessionId: session.id, timeline: chatTimeline(session, { limit: url.searchParams.get('limit') }) });
+  }
+  if (path === '/api/chats/reference' && method === 'GET') {
+    if (!req.headers['x-strata-client']) return error(res, 403, 'Not allowed.');
+    const session = await savedChat(url.searchParams.get('sessionId') ?? '');
+    if (!session) return error(res, 404, 'No such chat.');
+    const reference = referenceFromSession(session, url.searchParams.get('messageId') ?? '', { maxChars: url.searchParams.get('maxChars') });
+    if (!reference) return error(res, 404, 'No such message.');
+    return json(res, 200, reference);
+  }
   const chatsRoute = /^\/api\/chats(?:\/([^/]+))?$/.exec(path);
   if (chatsRoute) {
     if (!req.headers['x-strata-client']) return error(res, 403, 'Not allowed.');

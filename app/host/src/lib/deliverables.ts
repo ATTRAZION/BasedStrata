@@ -48,12 +48,13 @@ export function readGroup(raw: unknown): ActivityGroup | null {
 }
 
 /** The `skills-used` frame: the skills this reply used, each with the name the person gave it and a one-line description. */
-export function readSkills(raw: unknown): { name: string; description: string }[] {
+export function readSkills(raw: unknown): { name: string; description: string; provenance?: { source: string; digest: string; files?: string[]; bytes?: number } }[] {
   const list = (raw as { skills?: unknown } | null)?.skills;
   if (!Array.isArray(list)) return [];
   return list.flatMap(x => {
     const s = x as Record<string, unknown>;
-    return typeof s?.name === 'string' && s.name ? [{ name: s.name, description: typeof s.description === 'string' ? s.description : '' }] : [];
+    const p = s?.provenance && typeof s.provenance === 'object' ? s.provenance as Record<string, unknown> : null;
+    return typeof s?.name === 'string' && s.name ? [{ name: s.name, description: typeof s.description === 'string' ? s.description : '', ...(p && typeof p.source === 'string' && typeof p.digest === 'string' ? { provenance: { source: p.source, digest: p.digest, files: Array.isArray(p.files) ? p.files.map(String).slice(0, 500) : undefined, bytes: Number.isFinite(Number(p.bytes)) ? Number(p.bytes) : undefined } } : {}) }] : [];
   }).slice(0, 20);
 }
 
