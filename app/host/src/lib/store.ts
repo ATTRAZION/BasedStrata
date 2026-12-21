@@ -2534,7 +2534,7 @@ export async function sendMessage(text: string, options: { fromLoop?: boolean; g
         if (type === 'queued') {
           patchAssistant(m => ({ ...m, requestId: String(frame.requestId) }));
         } else if (type === 'start') {
-          patchAssistant((m) => ({ ...m, demo: frame.demo === true, remoteModel: frame.remoteModel === true, requestId: typeof frame.requestId === 'string' ? frame.requestId : m.requestId, model: String(frame.model), contextMax: Number(frame.contextMax), skillsUsed: Array.isArray(frame.skills) ? frame.skills.map(String) : [] }));
+          patchAssistant((m) => ({ ...m, demo: frame.demo === true, remoteModel: frame.remoteModel === true, requestId: typeof frame.requestId === 'string' ? frame.requestId : m.requestId, model: String(frame.model), contextMax: Number(frame.contextMax), skillsUsed: Array.isArray(frame.skills) ? frame.skills.map(String) : [], ...(frame.qwen4 && typeof frame.qwen4 === 'object' ? { qwen4: frame.qwen4 as ChatMessage['qwen4'] } : {}) }));
         } else if (type === 'resync') {
           // A taken-over turn: what was said while no page was here. The reply continues from what the page had; where the two disagree the host's text stands.
           const said = String(frame.content ?? ''), thought = String(frame.reasoning ?? '');

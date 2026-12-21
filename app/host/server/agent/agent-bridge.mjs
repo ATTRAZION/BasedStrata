@@ -39,6 +39,7 @@ import { cutNotice, cutNudge } from './reply-cut.mjs';
 import { MarkerStore, MAX_TOOL_FIXES, FIXING_STATUS, correctionText, endNote } from './tool-fix.mjs';
 import { turnReceipt, writeTurnReceipt } from './turn-receipt.mjs';
 import { runAutoReview, reviewCard, shouldAutoReview } from './auto-review.mjs';
+import { qwen4RouteCapabilities } from '../qwen4-capabilities.mjs';
 import { watchForWake } from './wake-watch.mjs';
 
 /**
@@ -964,7 +965,8 @@ ${note.text}`, key: note.key, values: note.values, noteReason: 'cut' });
       if (noteReason === 'searches' || noteReason === 'searches-failed' || noteReason === 'rewrites') void compactSession(runtime, sessionId);
     }
 
-    emit({ type: 'start', model: route.name, contextMax: route.contextWindow, demo: false, remoteModel: route.kind === 'api', agent: true, mode: appliedMode, sessionId, requestId, skills: [], ...(planTask ? { planning: true } : {}) });
+    const qwen4Capabilities = qwen4RouteCapabilities(route, { maxContext: route.contextWindow, vision: route.vision });
+    emit({ type: 'start', model: route.name, contextMax: route.contextWindow, demo: false, remoteModel: route.kind === 'api', agent: true, mode: appliedMode, sessionId, requestId, skills: [], ...(qwen4Capabilities ? { qwen4: qwen4Capabilities } : {}), ...(planTask ? { planning: true } : {}) });
 
     // A resumed child keeps its ID. Its creation is in the parent's history,
     // and the Harness emits no second catalog event when accepting a message.

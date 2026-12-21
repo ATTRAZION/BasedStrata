@@ -386,6 +386,7 @@ export interface ChatMessage {
   requestId?: string;
   model?: string;
   inputTokens?: number;
+  qwen4?: { family: string; local: boolean; build: string; backend: string; contextMax: number | null; vision: boolean; reasoning: boolean; reasoningEfforts: string[]; defaultEffort: string; mtp: boolean; loop: boolean; parallel: boolean; tools: boolean; jsonSchema: boolean; cancellation: boolean };
   /** What the context held after this reply (the last model request's prompt + reply); an agent turn's inputTokens add every request up. */
   contextUsed?: number;
   /** When the first reasoning arrived, and how long the model reasoned before it began the answer (for "Thought for 38s"). */
