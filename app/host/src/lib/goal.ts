@@ -10,6 +10,9 @@ export interface Goal {
   blocked?: string;
   /** While a plan runs: which step the goal is on (notes-split-agent6.md). */
   step?: { index: number; total: number; text: string };
+  /** The completion checklist and the files the goal must leave behind. */
+  checklist?: { id: string; text: string; done: boolean }[];
+  artifacts?: { path: string; exists?: boolean; line?: string }[];
 }
 
 const goals = new Map<string, Goal>();
@@ -27,7 +30,31 @@ export function readGoal(raw: unknown): Goal | null {
     round: Number(g.round) || 0, maxRounds: Number(g.maxRounds) || 0,
     ...(typeof g.blocked === 'string' && g.blocked ? { blocked: g.blocked } : {}),
     ...readStep(g.step),
+    ...readChecklist(g.checklist),
+    ...readArtifacts(g.artifacts),
   };
+}
+
+function readChecklist(raw: unknown): { checklist?: Goal['checklist'] } {
+  if (!Array.isArray(raw)) return {};
+  const list = raw.flatMap((item, i): NonNullable<Goal['checklist']> => {
+    if (!item || typeof item !== 'object') return [];
+    const r = item as Record<string, unknown>;
+    return typeof r.text === 'string' && r.text.trim()
+      ? [{ id: typeof r.id === 'string' && r.id ? r.id : `c${i + 1}`, text: r.text, done: r.done === true }] : [];
+  });
+  return list.length ? { checklist: list } : {};
+}
+
+function readArtifacts(raw: unknown): { artifacts?: Goal['artifacts'] } {
+  if (!Array.isArray(raw)) return {};
+  const list = raw.flatMap((item): NonNullable<Goal['artifacts']> => {
+    if (!item || typeof item !== 'object') return [];
+    const r = item as Record<string, unknown>;
+    return typeof r.path === 'string' && r.path
+      ? [{ path: r.path, ...(typeof r.exists === 'boolean' ? { exists: r.exists } : {}), ...(typeof r.line === 'string' ? { line: r.line } : {}) }] : [];
+  });
+  return list.length ? { artifacts: list } : {};
 }
 
 function readStep(raw: unknown): { step?: Goal['step'] } {
