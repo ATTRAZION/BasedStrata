@@ -20,5 +20,6 @@ export function basaltSummaryOf(state: BasaltState | null): BasaltSummary | null
     vision: state.model?.vision === true,
     outputTps: live?.outputTps ?? null,
     usedTokens: live?.usedTokens ?? null,
+    capabilities: state.capabilities ?? null,
   };
 }

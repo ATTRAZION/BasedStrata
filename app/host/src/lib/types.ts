@@ -152,6 +152,7 @@ export interface BasaltState {
   presets: { name: string; values: unknown }[]; contexts: number[]; pendingSettings: boolean; packagePath: string;
   /** Where this app keeps the engine, and the version it answered with (null until it has). Settings shows it; the app never guesses it. */
   info?: { port: number; version: string | null; release: string; engine: string; python: string; logFile: string; settingsFile: string; runConfig: string; configPath: string } | null;
+  capabilities?: { version?: string | null; vision?: boolean; tools?: boolean; jsonSchema?: boolean; reasoning?: boolean; reasoningEfforts?: string[]; xhigh?: boolean; fitMaxTokens?: boolean; conversationCache?: boolean; conversationCacheDisk?: boolean; liveContextResize?: boolean; imagePrefixReuse?: boolean; cancellation?: boolean; maxContext?: number | null } | null;
   running: boolean; loaded: boolean; loading: boolean;
   live?: { state: string; loaded: boolean; loading: boolean; outputTps: number; promptTps: number; usedTokens: number; maxTokens: number; queued: number; requests: number } | null;
 }
@@ -159,6 +160,7 @@ export interface BasaltState {
 export interface BasaltSummary {
   name: string; modelId: string | null; port: number | null; running: boolean; loaded: boolean; loading: boolean;
   loadPercent?: number | null; state: string; context: number | null; vision: boolean; outputTps: number | null; usedTokens: number | null;
+  capabilities?: BasaltState['capabilities'];
 }
 export interface ModelConnectionDraft {
   id?: string; kind: 'provider' | 'custom'; provider: string | null; name: string;
