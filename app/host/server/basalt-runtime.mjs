@@ -7,6 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { CONTEXTS, initialSettings, readSettings, runConfiguration, writeSettings } from './basalt-settings.mjs';
 import { basaltReading, basaltSummary } from './basalt-metrics.mjs';
+import { engineCapabilities } from './engine-capabilities.mjs';
 
 export const BASALT_ID = 'strata-managed-basalt';
 /** Where the `.basalt` package is: relative to the staged config first, then by name in Strata's models folder. */
@@ -75,7 +76,7 @@ export function createBasaltRuntime({ installFile, dataDir, modelsDir, releaseSt
   /* What the engine is doing now, in the words the rest of Strata already speaks. Basalt answers this itself
    * (`/health` without a key, `/metrics` with the one this host made), so the host asks its own server every
    * couple of seconds and keeps the last reading for the Monitor, the sidebar chip and the Models card. */
-  let reading = null, liveHealth = null, poller = null, published = '';
+  let reading = null, liveHealth = null, liveCapabilities = null, poller = null, published = '';
   async function sample() {
     const owned = child;
     if (!owned || closing) { reading = null; liveHealth = null; published = ''; return; }
@@ -86,6 +87,7 @@ export function createBasaltRuntime({ installFile, dataDir, modelsDir, releaseSt
     const metrics = answer?.ok ? await answer.json().catch(() => null) : null;
     if (child !== owned) return;
     reading = basaltReading({ metrics, health: h, label: h?.model ?? connection.models[selectedIndex()].name });
+    liveCapabilities = engineCapabilities({ health: h, models: { data: connection.models }, metrics, version: reading?.version });
     const summary = summaryValue();
     const signature = JSON.stringify(summary);
     if (signature !== published) { published = signature; changed(summary); }
@@ -134,6 +136,7 @@ export function createBasaltRuntime({ installFile, dataDir, modelsDir, releaseSt
       // What this app knows about the engine it runs itself: where its files are and the version it answered with.
       info: { port, version: reading?.version ?? null, release: releasePath, engine: enginePath, python: pythonPath,
         logFile, settingsFile, runConfig, configPath },
+      capabilities: liveCapabilities,
       live: liveValue(),
       running: !!child && h?.service === 'basalt', loaded: h?.loaded === true && h.model === configured[selectedIndex()].alias, loading: h?.loading === true };
   }
