@@ -38,6 +38,10 @@
 <path d="M22 12C22 17.5228 17.5228 22 12 22C6.47715 22 2 17.5228 2 12C2 6.47715 6.47715 2 12 2C17.5228 2 22 6.47715 22 12Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path>
 <path d="M12 7V12L15 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path>
   </symbol>
+  <symbol id="i-archive" viewBox="0 0 24 24" fill="none">
+    <path opacity="0.12" d="M5 4H19C19.55 4 20 4.45 20 5V8C20 8.55 19.55 9 19 9H5C4.45 9 4 8.55 4 8V5C4 4.45 4.45 4 5 4Z" fill="currentColor"/>
+    <path d="M4.5 4.5H19.5V8.5H4.5V4.5ZM6.5 8.5V18.5C6.5 19.05 6.95 19.5 7.5 19.5H16.5C17.05 19.5 17.5 19.05 17.5 18.5V8.5M10 12.5H14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
   <symbol id="i-computer" viewBox="0 0 24 24" fill="none">
     <path d="M3 4h18v13H3z M8 21h8 M12 17v4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
   </symbol>
