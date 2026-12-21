@@ -91,6 +91,7 @@ import { createImageModels } from './image-models.mjs';
 import { createRuntimeModels } from './runtime-models.mjs';
 import { createNativeControl } from './native-control.mjs';
 import { BASALT_ID, createBasaltRuntime } from './basalt-runtime.mjs';
+import { writeCanaryReceipt } from './deployment-gate.mjs';
 import { ensureBasaltProfile } from './basalt-profile.mjs';
 import { createDownloads } from './downloads.mjs';
 import { nativeUnloadPlan } from './storage-check.mjs';
@@ -1242,6 +1243,20 @@ function chatHelperRow(sessionId, helperId, saved) {
 }
 
 async function api(req, res, path, method, url) {
+  if (path === '/api/basalt/canary' && method === 'GET') {
+    if (!req.headers['x-strata-client']) return error(res, 403, 'Not allowed.');
+    if (!basalt) return error(res, 404, 'Basalt has not been configured for this installation.');
+    const includeChat = url.searchParams.get('chat') === '1';
+    try {
+      const receipt = await basalt.canary({ includeChat });
+      const saved = writeCanaryReceipt(join(store.DATA_DIR, 'canary-receipts'), receipt);
+      return json(res, 200, { ...receipt, receiptPath: saved.path, receiptSha256: saved.sha256 });
+    } catch (e) {
+      const receipt = { schema: 'basedstrata.engine-canary/1', startedAt: new Date().toISOString(), finishedAt: new Date().toISOString(), origin: 'managed-basalt', checks: { health: false, models: false, metrics: false, chat: false }, error: String(e?.message ?? e) };
+      const saved = writeCanaryReceipt(join(store.DATA_DIR, 'canary-receipts'), receipt);
+      return json(res, 409, { error: receipt.error, receiptPath: saved.path, receiptSha256: saved.sha256 });
+    }
+  }
   // The engine this installation runs by itself: the Models card and the Settings card read it, and start,
   // stop, configure or load it. A page of another site cannot send the JSON body these routes demand.
   if (path === '/api/basalt' && method === 'GET') return json(res, 200, basalt ? await basalt.state() : { configured: false });

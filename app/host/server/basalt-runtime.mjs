@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { CONTEXTS, initialSettings, readSettings, runConfiguration, writeSettings } from './basalt-settings.mjs';
 import { basaltReading, basaltSummary } from './basalt-metrics.mjs';
 import { engineCapabilities } from './engine-capabilities.mjs';
+import { probeEngine } from './engine-canary.mjs';
 
 export const BASALT_ID = 'strata-managed-basalt';
 /** Where the `.basalt` package is: relative to the staged config first, then by name in Strata's models folder. */
@@ -245,6 +246,12 @@ export function createBasaltRuntime({ installFile, dataDir, modelsDir, releaseSt
     return state();
   }
   return { connection, state, start,
+    async canary({ includeChat = false } = {}) {
+      const current = await state();
+      if (!current.running) throw new Error('Basalt is stopped. Start it in Models before running a canary.');
+      if (includeChat && !current.loaded) throw new Error('Load the selected Basalt model before running a chat canary.');
+      return probeEngine({ origin, apiKey, includeChat });
+    },
     telemetry: () => reading,
     live: liveValue,
     summary: summaryValue,
