@@ -71,6 +71,8 @@ export const SEARCH_PLUGIN = fileURLToPath(new URL('./plugins/strata-search.mjs'
 export const HOOKS_PLUGIN = fileURLToPath(new URL('./plugins/strata-hooks.mjs', import.meta.url));
 /** Remembers a file before the assistant edits it, so /undo can put it back (plugins/strata-undo.mjs). */
 export const UNDO_PLUGIN = fileURLToPath(new URL('./plugins/strata-undo.mjs', import.meta.url));
+/** Snapshots the folder before every changing tool call and before every message (snapshots.mjs; /undo and /undo step). */
+export const SNAPSHOTS_PLUGIN = fileURLToPath(new URL('./plugins/strata-snapshots.mjs', import.meta.url));
 /** The app's own tool server for the tools a person writes (instructions, commands). */
 export const CUSTOM_TOOLS_SCRIPT = fileURLToPath(new URL('./custom-tools-mcp.mjs', import.meta.url));
 /** Run as administrator (#5968): the app's one-tool server that asks Windows for the rights, one command at a time. */
@@ -82,7 +84,7 @@ export const MEMORY_MCP_SCRIPT = fileURLToPath(new URL('./strata-memory-mcp.mjs'
 const SEARCH_NAMES = Object.freeze({ builtin: 'DuckDuckGo, or Bing when DuckDuckGo is busy', exa: 'Exa', perplexity: 'Perplexity', deepseek: 'DeepSeek' });
 
 /** What Settings -> Tools says when nothing was chosen. */
-const NO_TOOLS_SETTINGS = Object.freeze({ off: new Set(), search: { provider: 'builtin', key: '' }, webWithoutAsking: false, browserEnabled: false, browserPath: null, browserCli: null, servers: {}, hasInstructionTools: false, hasCommandTools: false, runAsAdminEnabled: false, blockedFolders: [], toolFile: null, hooksFile: null, undoDir: null, autoCheck: false, minimalTools: false, restrictBypass: false });
+const NO_TOOLS_SETTINGS = Object.freeze({ off: new Set(), search: { provider: 'builtin', key: '' }, webWithoutAsking: false, browserEnabled: false, browserPath: null, browserCli: null, servers: {}, hasInstructionTools: false, hasCommandTools: false, runAsAdminEnabled: false, blockedFolders: [], toolFile: null, hooksFile: null, undoDir: null, autoCheck: false, minimalTools: false, restrictBypass: true });
 
 /**
  * The tool servers (MCP) set up for the model in Settings, as Harness client rows. Their tools appear to the agent as
@@ -540,13 +542,13 @@ export function buildProfile({ local = [], connections = [], gate = true, tools 
     { id: 'subagent', config: { maxActiveSubagents: slots > 0 ? Math.max(slots, MIN_LOCAL_HELPERS) : DEFAULT_API_HELPERS } },
     // Manual asks before a change runs, so the person sees one Approve/Deny card and nothing has happened yet.
     // Its web question names the search service the person chose (a keyed one only when its key is saved), and the person's switch skips the question.
-    ...(gate ? [{ insert: [{ id: 'strata-gate', name: GATE_PLUGIN, config: { web: { provider: SEARCH_NAMES[keyed ?? 'builtin'], skipAsk: tools.webWithoutAsking === true }, blocked: tools.blockedFolders ?? [] } }] }] : []),
+    ...(gate ? [{ insert: [{ id: 'strata-gate', name: GATE_PLUGIN, config: { web: { provider: SEARCH_NAMES[keyed ?? 'builtin'], skipAsk: tools.webWithoutAsking === true }, blocked: tools.blockedFolders ?? [], ...(tools.allowDir ? { allowDir: tools.allowDir } : {}) } }] }] : []),
     // Compaction decides from what the model server measured, and its summary requests always fit the window (plugins/strata-context.mjs).
     { insert: [{ id: 'strata-context', name: CONTEXT_PLUGIN, config: {modelPanels,...(contextOptimizer?.enabled ? { contextOptimizer } : {})} }] },
     // Refuses `update_goal complete` while a file the goal must leave behind is missing or unverified.
     { insert: [{ id: 'strata-goal-check', name: GOAL_CHECK_PLUGIN, config: { file: goalChecksFile } }] },
     // The person's hooks and the automatic check after an edit; the undo journal before each edit.
-    { insert: [{ id: 'strata-hooks', name: HOOKS_PLUGIN, config: { file: tools.hooksFile ?? null, autoCheck: tools.autoCheck === true } }, { id: 'strata-undo', name: UNDO_PLUGIN, config: { dir: tools.undoDir ?? null } }] },
+    { insert: [{ id: 'strata-hooks', name: HOOKS_PLUGIN, config: { file: tools.hooksFile ?? null, autoCheck: tools.autoCheck === true, lspCommand: tools.lspCommand ?? null } }, { id: 'strata-undo', name: UNDO_PLUGIN, config: { dir: tools.undoDir ?? null } }, { id: 'strata-snapshots', name: SNAPSHOTS_PLUGIN, config: { dataDir: tools.snapshotsDir ?? null } }] },
     ...(workingMemory ? [{ insert: [
       { id: 'strata-working-memory', name: WORKING_MEMORY_PLUGIN, config: {} },
       { id: 'strata-edit-recovery', name: EDIT_RECOVERY_PLUGIN, config: {} },

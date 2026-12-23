@@ -21,6 +21,9 @@
  * start (a Manual chat with no gate would be a chat with the sandbox open and nobody asking).
  */
 
+import { mkdirSync as gateMkdir, readFileSync as gateRead, renameSync as gateRename, writeFileSync as gateWrite } from 'node:fs';
+import { join as gateJoin } from 'node:path';
+
 export const name = 'strata-gate';
 export const inject = ['approval', 'permissionPresets', 'sessions', 'tools'];
 
@@ -305,6 +308,122 @@ export function isReadOnlyShell(command) {
   });
 }
 
+/**
+ * Protected files (#audit): secrets are asked about before they are read in Manual; system files the assistant must never change
+ * (git internals, the app's MCP and profile files, shell startup files, .env, keys) are refused in Bypass.
+ */
+const SECRET_NAME = /^(?:\.env(?:\.[^/\\]+)?|\.npmrc|\.netrc|\.git-credentials|id_rsa|id_ed25519|id_dsa|id_ecdsa)$/i;
+const SECRET_ENV_OK = /^\.env\.(?:example|sample|template|dist|default)$/i;
+/** The secret-looking file named in this call's arguments, or null. */
+export function secretIn(exec) {
+  const texts = [];
+  const direct = exec?.arguments?.file_path ?? exec?.arguments?.path;
+  if (typeof direct === 'string') texts.push(direct);
+  for (const s of strings(exec?.arguments)) if (s.length <= 2000 && !texts.includes(s)) texts.push(s);
+  for (const text of texts) {
+    for (const part of String(text).split(/[\s"'`,;|()<>]+/)) {
+      if (!part) continue;
+      const base = part.replace(/^.*[/\\]/, '').replace(/^@/, '');
+      if ((SECRET_NAME.test(base) && !SECRET_ENV_OK.test(base)) || /(?:^|[/\\])id_(?:rsa|ed25519|dsa|ecdsa)(?:\.[a-z]+)?$/i.test(base)) return base;
+      if (/(?:^|[/\\])\.ssh(?:[/\\]|$)/i.test(part)) return '.ssh';
+    }
+  }
+  return null;
+}
+/** Files an assistant call may never change in Bypass mode. */
+export const PROTECTED_WRITE = [
+  /(?:^|[^\w.-])\.git(?:[/\\]|$)/i,
+  /(?:^|[^\w.-])\.mcp\.json(?:$|[\s"';,)|])/i,
+  /(?:^|[^\w.-])\.pi(?:[/\\]|$)/i,
+  /(?:^|[^\w.-])\.env(?:\.[\w-]+)?(?:$|[\s"';,)|])/i,
+  /(?:^|[^\w.-])\.(?:bashrc|bash_profile|zshrc|zprofile|profile)(?:$|[\s"';,)|])/i,
+  /(?:^|[^\w.-])microsoft\.powershell_profile\.ps1(?:$|[\s"';,)|])/i,
+  /(?:^|[^\w.-])profile\.ps1(?:$|[\s"';,)|])/i,
+  /(?:^|[^\w.-])\.ssh(?:[/\\]|$)/i,
+  /(?:^|[^\w.-])\.(?:npmrc|netrc|gitconfig)(?:$|[\s"';,)|])/i,
+  /(?:^|[^\w.-])id_(?:rsa|ed25519|dsa|ecdsa)(?:\.[a-z]+)?(?:$|[\s"';,)|])/i,
+];
+/** The protected file this call would change, or null. */
+export function protectedWriteIn(exec) {
+  const tool = String(exec?.name ?? '');
+  const args = exec?.arguments && typeof exec.arguments === 'object' ? exec.arguments : {};
+  if (tool === 'edit' || tool === 'write') {
+    const path = String(args.file_path ?? args.path ?? '');
+    // .env.example / .env.sample / .env.template are safe to edit.
+    if (SECRET_ENV_OK.test(path.replace(/^.*[/\\]/, ''))) return null;
+    for (const r of PROTECTED_WRITE) if (r.test(path)) return path;
+    return null;
+  }
+  if (SHELL_TOOLS.has(tool)) {
+    const command = String(args.command ?? '');
+    for (const r of PROTECTED_WRITE) { const m = r.exec(command); if (m) return m[0]; }
+  }
+  return null;
+}
+/** The key "Allow in this chat" stores: one exact shell command, one file path per file tool, one tool otherwise. */
+export function actionKey(exec) {
+  const tool = String(exec?.name ?? '');
+  const args = exec?.arguments && typeof exec.arguments === 'object' ? exec.arguments : {};
+  if (SHELL_TOOLS.has(tool)) return `shell:${String(args.command ?? '').trim().replace(/\s+/g, ' ')}`;
+  if (tool === 'edit' || tool === 'write') return `${tool}:${pathForm(String(args.file_path ?? args.path ?? '')).replace(/^\.\//, '')}`;
+  return `tool:${tool}`;
+}
+/** Where per-chat allow lists live: `<dataDir>/agent/allow`. */
+export const allowDirFor = dataDir => gateJoin(dataDir, 'agent', 'allow');
+const allowFile = dir => gateJoin(dir, 'allowed.json');
+const asksFile = dir => gateJoin(dir, 'asks.json');
+const grantsFile = dir => gateJoin(dir, 'grants.json');
+function readAllowJson(file, fallback) { try { return JSON.parse(gateRead(file, 'utf8')); } catch { return fallback; } }
+function writeAllowJson(file, value) {
+  try {
+    gateMkdir(gateJoin(file, '..'), { recursive: true });
+    const tmp = `${file}.${process.pid}.tmp`;
+    gateWrite(tmp, JSON.stringify(value));
+    gateRename(tmp, file);
+  } catch { /* a failed write only means the next call asks again */ }
+}
+/** Remember "Allow in this chat" for one answer card; the host calls this when the person picks that button. */
+export function recordGrant(dir, chat, callId) {
+  if (!dir || !chat || !callId) return;
+  const list = readAllowJson(grantsFile(dir), []);
+  const items = Array.isArray(list) ? list : [];
+  items.push({ chat: String(chat), callId: String(callId), at: Date.now() });
+  writeAllowJson(grantsFile(dir), items.slice(-50));
+}
+function recordAsk(dir, callId, chat, key) {
+  if (!callId || !key) return;
+  const asks = readAllowJson(asksFile(dir), {});
+  const map = asks && typeof asks === 'object' && !Array.isArray(asks) ? asks : {};
+  const now = Date.now();
+  for (const [id, item] of Object.entries(map)) if (!item || now - (item.at ?? 0) > 3_600_000) delete map[id];
+  map[String(callId)] = { chat: String(chat), key, at: now };
+  writeAllowJson(asksFile(dir), map);
+}
+/** Move grants the host recorded into the chat's allow list. */
+function syncAllow(dir) {
+  const grants = readAllowJson(grantsFile(dir), []);
+  if (!Array.isArray(grants) || !grants.length) return;
+  const asks = readAllowJson(asksFile(dir), {});
+  const map = asks && typeof asks === 'object' && !Array.isArray(asks) ? asks : {};
+  const rawAllowed = readAllowJson(allowFile(dir), {});
+  const data = rawAllowed && typeof rawAllowed === 'object' && !Array.isArray(rawAllowed) ? rawAllowed : {};
+  let changed = false;
+  for (const grant of grants) {
+    const ask = map[grant?.callId];
+    if (!ask || String(ask.chat) !== String(grant.chat) || typeof ask.key !== 'string') continue;
+    const list = Array.isArray(data[grant.chat]) ? data[grant.chat] : [];
+    if (!list.includes(ask.key)) { list.push(ask.key); data[grant.chat] = list.slice(-100); changed = true; }
+    delete map[grant.callId];
+  }
+  if (changed) writeAllowJson(allowFile(dir), data);
+  writeAllowJson(asksFile(dir), map);
+  writeAllowJson(grantsFile(dir), []);
+}
+function isAllowed(dir, chat, key) {
+  const data = readAllowJson(allowFile(dir), {});
+  return Array.isArray(data?.[chat]) && data[chat].includes(key);
+}
+
 const clip = (value, max) => {
   const text = String(value ?? '').replace(/\s+/g, ' ').trim();
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
@@ -445,6 +564,7 @@ export function blockedDecision(exec, blocked) {
  */
 export function apply(ctx, config = {}) {
   const web = config.web ?? {};
+  const allowDir = config.allowDir ?? null;
   /** Chats (their first session) where the person said yes to the web. One yes holds for the rest of the chat. */
   const webAllowed = new Set();
   /** A question already on the screen for a chat, so two searches started together share one card. */
@@ -501,8 +621,16 @@ export function apply(ctx, config = {}) {
       agent.session.append('approval/policy', { policy: 'never' });
     }
     if (preset === PLAN_PRESET) return planDecision(exec) ?? next();
-    if (preset !== MANUAL_PRESET) return next();
-    const gate = manualDecision(exec, { provider: web.provider });
+    if (preset !== MANUAL_PRESET) {
+      // Bypass runs without questions, but the protected system files stay untouchable there.
+      const guarded = protectedWriteIn(exec);
+      if (guarded) return { kind: 'deny', reason: `This file is protected and cannot be changed in Bypass mode: ${clip(guarded, 160)}. Switch to Manual to change it.` };
+      return next();
+    }
+    let gate = manualDecision(exec, { provider: web.provider });
+    // A read-only tool that names a secret file (.env, keys, .ssh) asks first in Manual mode.
+    const secret = secretIn(exec);
+    if (!gate && secret) gate = { kind: 'ask', reason: `Read ${clip(secret, 80)}, which may hold passwords or keys` };
     if (!gate) return next();
     if (gate.web) {
       // The person's switch, or a yes already given in this chat: no question.
@@ -513,12 +641,20 @@ export function apply(ctx, config = {}) {
       }
       return (await askWeb(exec, gate, agent)) ?? next();
     }
+    // "Allow in this chat": this exact action was already allowed for this chat.
+    const chat = chatOf(agent.session);
+    const key = actionKey(exec);
+    if (allowDir) {
+      syncAllow(allowDir);
+      if (isAllowed(allowDir, chat, key)) return next();
+    }
     // A child's approval policy is pinned to `never` by the Harness; asking is how its request reaches the person.
     if (agent.session.header?.origin === 'subagent' && ctx.approval.overrideOf(agent.session) !== 'ask') {
       agent.session.append('approval/policy', { policy: 'ask' });
     }
     const downstream = await next();
     if (downstream.kind !== 'allow') return downstream;
+    if (allowDir) recordAsk(allowDir, exec.callId, chat, key);
     return { kind: 'ask', reason: gate.reason, displayReason: { en: gate.reason } };
   }, { prepend: true });
 

@@ -47,6 +47,7 @@ export interface ToolsState {
   hooks?: { id: string; event: 'after-edit' | 'after-turn'; command: string }[];
   /** Run the project's own check (TypeScript or Python) after an edit and give the errors back to the assistant. */
   autoCheck?: boolean;
+  lspCommand?: string;
   /** Only files, shell, to-do, questions and preview: a short tool list for small local models. */
   minimalTools?: boolean;
   /** Bypass mode stays inside the chat folder (workspace-write sandbox). */
@@ -186,6 +187,9 @@ export function SettingsTools({ preview }: { preview?: ToolsState }) {
       <div className="st-card st-card--flush">
         <Field label={tr('Run a check after each edit')} hint={tr('After the assistant edits code, Strata runs the project check (TypeScript or Python) and gives the errors back to the assistant to fix.')}>
           <button className="st-toggle" role="switch" aria-checked={state.autoCheck === true} aria-label={tr('Run a check after each edit')} disabled={busy} onClick={() => void save({ autoCheck: !state.autoCheck })} />
+        </Field>
+        <Field label={tr('Language server command')} hint={tr('Auto uses an installed language server for the file (typescript-language-server, pyright-langserver or pylsp). Or enter a command, for example: typescript-language-server --stdio. The automatic check then gets real errors and warnings from it.')}>
+          <input className="st-input" style={{ flex: 1, minWidth: 220 }} aria-label={tr('Language server command')} spellCheck={false} placeholder="auto" defaultValue={state.lspCommand ?? ''} onBlur={e => { const v = e.target.value.trim(); if (v !== (state.lspCommand ?? '')) void save({ lspCommand: v }); }} />
         </Field>
         <Field label={tr('Small tool set')} hint={tr('Uses only file, shell and to-do tools with a shorter tool list. Good for small local models.')}>
           <button className="st-toggle" role="switch" aria-checked={state.minimalTools === true} aria-label={tr('Small tool set')} disabled={busy} onClick={() => void save({ minimalTools: !state.minimalTools })} />

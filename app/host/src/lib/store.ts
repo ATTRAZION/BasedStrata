@@ -2271,6 +2271,23 @@ export function exportConversation() {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** Export the active conversation as one self-contained HTML page (to share, keep or print). */
+export function exportConversationHtml() {
+  const session = state.sessions.find(s => s.id === state.activeSession);
+  if (!session) return;
+  const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+  const body = session.messages.map(m => {
+    const who = m.role === 'assistant' ? 'Assistant' : m.role === 'user' ? 'You' : m.role;
+    const text = m.role === 'assistant' ? tidyAnswer(m.content ?? '') : (m.content ?? '');
+    return `<section class="msg ${esc(m.role)}"><h2>${esc(who)}</h2><pre>${esc(text)}</pre></section>`;
+  }).join('\n');
+  const html = `<!doctype html>\n<html lang="${esc(navigator.language || 'en')}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${esc(session.title)}</title>\n<style>\nbody{font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;max-width:860px;margin:32px auto;padding:0 20px;color:#1b1f24;background:#fff}\nh1{font-size:22px;margin:0 0 20px}\n.msg{margin:0 0 18px;padding:12px 16px;border-radius:10px;border:1px solid #d9dee5}\n.msg.user{background:#eef4ff;border-color:#c9d9f5}\n.msg.assistant{background:#fafbfc}\n.msg h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#5b6672;margin:0 0 8px}\npre{white-space:pre-wrap;word-wrap:break-word;font:inherit;margin:0}\n</style>\n</head>\n<body>\n<h1>${esc(session.title)}</h1>\n${body}\n</body>\n</html>\n`;
+  const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+  const a = document.createElement('a'); a.href = url; a.download = session.title.replace(/[^a-z0-9 -]/gi, '').slice(0, 60) + '.html';
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 /* ---------------------------------------------------------------- /loop
    The same message, again and again, while the chat is open. The scheduler (count, time, "the answer says it is done") is
    lib/loop-runner.ts; this is the part that talks to the chat. See lib/loop.ts. */
@@ -2753,12 +2770,12 @@ const noticed = new Set<string>();
  * Harness approval for exactly this chat and call; the card then follows what the Harness reports
  * (running, done, denied). The card shows the choice straight away and goes back if the host refuses.
  */
-function answerAgentTool(sessionId: string, messageId: string, tool: ToolCall, approved: boolean) {
+function answerAgentTool(sessionId: string, messageId: string, tool: ToolCall, approved: boolean, remember = false) {
   const setState = (state_: ToolCall['state'], result?: string) => patchSession(sessionId, s => ({
     ...s, messages: s.messages.map(m => m.id === messageId ? { ...m, tools: (m.tools ?? []).map(t => t.id === tool.id ? { ...t, state: state_, ...(result !== undefined ? { result } : {}) } : t) } : m),
   }));
   setState(approved ? 'running' : 'denied');
-  api.post('/api/chat/approval', { sessionId, toolId: tool.id, decision: approved ? 'approve' : 'deny' }).catch(error => {
+  api.post('/api/chat/approval', { sessionId, toolId: tool.id, decision: approved ? 'approve' : 'deny', remember: approved && remember === true }).catch(error => {
     // #5308: 409 is the host saying nothing is waiting for this answer any more (the turn ended, the assistant restarted): it can never be
     // delivered, so the card ends with the host's sentence instead of asking again; any other failure puts the question back to try again.
     if (error instanceof ApiError && error.status === 409) setState('error', error.message);
@@ -2772,11 +2789,11 @@ function answerAgentTool(sessionId: string, messageId: string, tool: ToolCall, a
  * runtime behind it yet, so the result is a labelled stand-in. The interaction —
  * what is asked, what is shown, what needs a grant — is the real deliverable.
  */
-export function resolveTool(messageId: string, toolId: string, approved: boolean) {
+export function resolveTool(messageId: string, toolId: string, approved: boolean, remember = false) {
   const sessionId = state.activeSession;
   if (!sessionId) return;
   const tool = state.sessions.find(s => s.id === sessionId)?.messages.find(m => m.id === messageId)?.tools?.find(t => t.id === toolId);
-  if (tool?.live) { if (tool.state === 'proposed') answerAgentTool(sessionId, messageId, tool, approved); return; }   // an ended card (#5308) is not answered again
+  if (tool?.live) { if (tool.state === 'proposed') answerAgentTool(sessionId, messageId, tool, approved, remember); return; }   // an ended card (#5308) is not answered again
 
   patchSession(sessionId, (s) => ({
     ...s,

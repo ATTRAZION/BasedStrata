@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<h3 align="center">Strata 0.2.35 + Basalt 0.9.0 — a local chat that looks after its own model engine</h3>
+<h3 align="center">Strata 0.2.35 + Basalt 0.11.0 — a local chat that looks after its own model engine</h3>
 
 <p align="center">
   <a href="README.md">Русский</a> ·
@@ -34,15 +34,14 @@ and switches models on the fly — no restart, no hand-edited configs.
 
 | Model | Package | Context |
 |---|---|---|
-| Qwen4-35B-A3B | `Qwen4-35B-A3B-NVFP4.basalt` | up to 1,048,576 |
-| Qwen4-35B-A3B-Uncensored | `Qwen4-35B-A3B-Uncensored-NVFP4.basalt` | up to 786,432 |
+| Qwen4-35B-A3B | `Qwen4-35B-A3B-NVFP4.basalt` | up to 1,048,576, `spec` 32 |
 
 The weights are not in the repository: the app looks for the `.basalt` packages in its models folder and,
 when one is missing, says where to put it.
 
 ## Branches
 
-- `basedstrata-0228` — the current and freshest one: Strata 0.2.35 + Basalt 0.9.0, changes on top of tag `v0.2.35`.
+- `basedstrata-0228` — the current and freshest one: Strata 0.2.35 + Basalt 0.11.0, changes on top of tag `v0.2.35`.
   The default branch on GitHub is this one: every build update lands there.
 - `main` — a mirror of upstream Strata, for future rebases.
 

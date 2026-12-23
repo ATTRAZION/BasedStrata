@@ -470,6 +470,8 @@ export interface ToolCall {
   approved?: boolean;
   /** #7184: this call failed, and the same call (same tool, same arguments) worked later in the turn. The host sets it; the page does not draw the card. */
   superseded?: boolean;
+  /** Files this call added, changed or removed (from the workspace snapshot before the call; shell commands included). */
+  changes?: { path: string; status: 'added' | 'changed' | 'removed'; added: number | null; removed: number | null }[];
 }
 
 /** A folder the model may read, and that sessions are grouped under. */

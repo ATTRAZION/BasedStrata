@@ -31,7 +31,7 @@ export function ApprovalCard({ messageId, tool: t }: {
         return <section className="askcard" data-state={t.state} data-risk={highRisk ? 'high' : undefined} aria-label={tr(askQuestion(t.ask))}>
       <div className="askcard__top"><span className="askcard__icon"><Icon name={askIcon(t.ask)} size={18}/></span>
         <div className="askcard__text"><p className="askcard__q">{askQuestion(t.ask)}</p>{askSub(t.ask) ? <p className="askcard__why" title={askSub(t.ask)}>{askSub(t.ask)}</p> : null}</div>
-        <div className="askcard__acts"><Btn size="sm" onClick={() => resolveTool(messageId, t.id, false)}>{tr("Deny")}</Btn><Btn variant="primary" size="sm" onClick={() => resolveTool(messageId, t.id, true)}>{tr("Approve")}</Btn></div></div>
+        <div className="askcard__acts"><Btn size="sm" onClick={() => resolveTool(messageId, t.id, false)}>{tr("Deny")}</Btn><Btn variant="primary" size="sm" onClick={() => resolveTool(messageId, t.id, true)}>{tr("Approve")}</Btn><Btn size="sm" title={tr("Allow the same action in this chat without asking again")} onClick={() => resolveTool(messageId, t.id, true, true)}>{tr("Allow in this chat")}</Btn></div></div>
       <details className="askcard__details"><summary><Icon name="chevron" size={11}/>{tr("Details")}</summary><pre tabIndex={0}>{approvalDetail(t)}</pre></details>
     </section>;
     return <section className="toolcard toolcard--compact" data-state={t.state} data-risk={highRisk ? 'high' : undefined} aria-label={t.name}>
@@ -40,7 +40,7 @@ export function ApprovalCard({ messageId, tool: t }: {
       <div className="toolcard__body"><code className="toolcard__preview">{t.preview}</code><p className="small muted">{tr(t.effect)}</p>{t.result ? <p className="small">{t.state === 'error' ? tr(t.result) : t.result}</p> : null}</div>
     </details>
     {t.target ? <code className="toolcard__what" title={t.target}>{t.target}</code> : null}
-    <div className="toolcard__quick-actions"><span className="xs muted">{tr("Needs your approval")}</span><Btn size="sm" onClick={() => resolveTool(messageId, t.id, false)}>{tr("Deny")}</Btn><Btn variant="primary" size="sm" icon="check" onClick={() => resolveTool(messageId, t.id, true)}>{tr("Approve")}</Btn></div>
+    <div className="toolcard__quick-actions"><span className="xs muted">{tr("Needs your approval")}</span><Btn size="sm" onClick={() => resolveTool(messageId, t.id, false)}>{tr("Deny")}</Btn><Btn variant="primary" size="sm" icon="check" onClick={() => resolveTool(messageId, t.id, true)}>{tr("Approve")}</Btn><Btn size="sm" title={tr("Allow the same action in this chat without asking again")} onClick={() => resolveTool(messageId, t.id, true, true)}>{tr("Allow in this chat")}</Btn></div>
   </section>;
 }
 

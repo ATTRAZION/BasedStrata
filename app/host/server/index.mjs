@@ -842,7 +842,7 @@ async function runAgentTurn({ res, controller, chatId, body, message, workspaceI
     const researchLine = /^\/research(?:\s+([\s\S]*))?$/i.exec(message.trim());
     // "/compact" summarises the older messages of this chat now (it used to go to the model as text, which answered it as a question).
     const compactLine = /^\/compact\s*$/i.test(message.trim());
-    const undoLine = /^\/undo\s*$/i.test(message.trim());
+    const undoLine = /^\/undo(?:\s+step)?\s*$/i.test(message.trim());
     const turnOptions = { chatId, message, workspacePath: cwd, choice, images, mode: typeof body.mode === 'string' ? body.mode : null, thinking: typeof body.thinking === 'string' ? body.thinking : null, thinkingBudget: Number.isFinite(body.thinkingBudget) ? body.thinkingBudget : 0, history: Array.isArray(body.history) ? body.history : [], onFrame: write, signal: controller.signal };
     const result = typeof body.planId === 'string' && body.message === '/plan start' ? await agent.planGoal({ ...turnOptions, planId: body.planId })
       : compactLine ? await agent.compactCommand(turnOptions)
@@ -2321,6 +2321,19 @@ async function api(req, res, path, method, url) {
     if (body.path === null || body.path === '') { chatFolders.clear(id); return json(res, 200, { folder: null }); }
     try { return json(res, 200, { folder: chatFolders.set(id, body.path) }); } catch (e) { return error(res, 400, e.message); }
   }
+  // "!command" in the message box: run one shell command in the chat's folder and give its output back.
+  if (path === '/api/chat/shell' && method === 'POST') {
+    const body = await readBody(req);
+    const command = String(body.command ?? '').trim();
+    if (!command) return error(res, 400, 'command is required');
+    if (command.length > 4000) return error(res, 400, 'The command is too long.');
+    try {
+      const folder = chatRoot(String(body.sessionId ?? ''));
+      const { runShell } = await import('./agent/plugins/strata-hooks.mjs');
+      const r = runShell(command, folder, 30_000);
+      return json(res, 200, { code: r.code, output: r.output, folder });
+    } catch (e) { return error(res, 400, e.message); }
+  }
   if (path === '/api/files/open' && method === 'POST') {
     const body = await readBody(req);
     try { return json(res, 200, openFile(chatRoot(String(body.sessionId ?? '')), body.path, String(body.how ?? 'app'))); }
@@ -2669,7 +2682,7 @@ async function api(req, res, path, method, url) {
   if (path === '/api/chat/approval' && method === 'POST') {
     const b = await readBody(req);
     if (typeof b.sessionId !== 'string' || typeof b.toolId !== 'string' || !['approve', 'deny'].includes(b.decision)) return error(res, 400, 'sessionId, toolId and decision (approve or deny) are required');
-    try { return json(res, 200, await agent.approve({ chatId: b.sessionId, callId: b.toolId, decision: b.decision })); }
+    try { return json(res, 200, await agent.approve({ chatId: b.sessionId, callId: b.toolId, decision: b.decision, remember: b.remember === true })); }
     catch (e) { return error(res, e.code === 'approval-gone' ? 409 : 400, e.message); }
   }
   /* The desktop shell's own choices (#3402, #3477): the port it asks for, the tray, and a desktop notification through the shell. */

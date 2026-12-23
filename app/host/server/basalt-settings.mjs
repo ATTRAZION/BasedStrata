@@ -11,7 +11,7 @@ export const SAMPLING_DEFAULTS = Object.freeze({
   penalty_last_n: 64, seed: -1,
 });
 
-export const KV_MODES = ['fp16', 'int8', 'q4_0', 'k8v4', 'fp8'];
+export const KV_MODES = ['fp16', 'int8', 'nvfp4', 'q4_0', 'k8v4', 'fp8'];
 export const EFFORTS = ['', 'none', 'low', 'medium', 'high', 'xhigh', 'max'];
 export const PREFILLS = ['auto', '8192', '16384', '32768'];
 export const ROPE_SCALINGS = ['auto', 'none', 'linear', 'yarn'];
@@ -88,7 +88,7 @@ export function validateSettings(value, defaults = DEFAULT_SETTINGS) {
       !between(v.thinkingLoop, 0, 1048576) || !KV_MODES.includes(v.kv) ||
       !between(v.kvResident, 0, 1048576) || !between(v.parallel, 1, 8) ||
       !between(v.expertCache, 0, 65536) || !flag(v.mmapExperts) || !flag(v.residentExperts) ||
-      !between(v.spec, 0, 16) || !PREFILLS.includes(v.prefill) || !between(v.suffixDraft, 0, 64) ||
+      !between(v.spec, 0, 32) || !PREFILLS.includes(v.prefill) || !between(v.suffixDraft, 0, 64) ||
       !ROPE_SCALINGS.includes(v.ropeScaling) || !number(v.ropeScale, 0, 16) ||
       !flag(v.grammar) || !flag(v.fitMaxTokens)) throw new Error('Check the engine settings.');
 

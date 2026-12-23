@@ -48,8 +48,10 @@ function normalize(raw, platform = process.platform) {
     // for small local models, and a Bypass mode that stays inside the chat folder.
     hooks: normalizeHooks(r.hooks),
     autoCheck: r.autoCheck === true,
+    // Language server command for the automatic check after an edit (empty: the built-in TypeScript / Python check).
+    lspCommand: clean(r.lspCommand, 300).replace(/[\r\n]+/g, ' ').trim(),
     minimalTools: r.minimalTools === true,
-    restrictBypass: r.restrictBypass === true,
+    restrictBypass: r.restrictBypass !== false,
     // #5968: Run as administrator (Windows only). Off unless the person turned it on; Windows asks for every call anyway.
     runAsAdmin: r.runAsAdmin === true,
     // #5737: folders the assistant may not touch, in any mode (blocked-folders.mjs; the approval gate refuses calls that name them)
@@ -153,6 +155,7 @@ export function createAgentTools({ read, write, dataDir, browser = () => ({ foun
       runAsAdmin: { enabled: s.runAsAdmin, available: platform === 'win32' },
       blockedFolders: s.blockedFolders,
       hooks: s.hooks,
+      lspCommand: s.lspCommand,
       autoCheck: s.autoCheck,
       minimalTools: s.minimalTools,
       restrictBypass: s.restrictBypass,
@@ -197,6 +200,9 @@ export function createAgentTools({ read, write, dataDir, browser = () => ({ foun
         hasCommandTools: custom.some(t => t.kind === 'command'),
         toolFile: filePath,
         hooksFile: hooksPath,
+        lspCommand: s.lspCommand,
+        allowDir: join(dataDir, 'agent', 'allow'),
+        snapshotsDir: dataDir,
         undoDir: join(dataDir, 'agent', 'undo'),
         autoCheck: s.autoCheck,
         minimalTools: s.minimalTools,
@@ -225,6 +231,7 @@ export function createAgentTools({ read, write, dataDir, browser = () => ({ foun
       }
       if (typeof change?.webWithoutAsking === 'boolean') s.webWithoutAsking = change.webWithoutAsking;
       if (typeof change?.autoCheck === 'boolean') s.autoCheck = change.autoCheck;
+      if (typeof change?.lspCommand === 'string') s.lspCommand = clean(change.lspCommand, 300).replace(/[\r\n]+/g, ' ').trim();
       if (typeof change?.minimalTools === 'boolean') s.minimalTools = change.minimalTools;
       if (typeof change?.restrictBypass === 'boolean') s.restrictBypass = change.restrictBypass;
       if (change?.hooks?.add !== undefined) {

@@ -283,8 +283,8 @@ export function BasaltEngine() {
             {tab === 'engine' ? <div className="stack stack--sm">
                 <div className="native-choice__row">
                     {selectSetting('KV cache', values.kv, [
-                        { value: 'fp16', label: 'FP16' }, { value: 'int8', label: 'INT8' }, { value: 'q4_0', label: 'Q4_0' },
-                        { value: 'k8v4', label: 'K8V4' }, { value: 'fp8', label: 'FP8' },
+                        { value: 'fp16', label: 'FP16' }, { value: 'int8', label: 'INT8' }, { value: 'nvfp4', label: 'NVFP4' },
+                        { value: 'q4_0', label: 'Q4_0' }, { value: 'k8v4', label: 'K8V4' }, { value: 'fp8', label: 'FP8' },
                     ], kv => changeValues({ kv }))}
                     {selectSetting('Prompt chunk', values.prefill, [
                         { value: 'auto', label: 'Auto' }, { value: '8192', label: '8192 tokens' },
@@ -299,7 +299,7 @@ export function BasaltEngine() {
                     {numberSetting('Request slots', 'Requests served at once. The context is shared between them.', 1, 8, 1, values.parallel, parallel => changeValues({ parallel }))}
                     {numberSetting('KV cells kept in VRAM', 'Zero keeps the whole KV cache where the engine puts it.', 0, 1048576, 1024, values.kvResident, kvResident => changeValues({ kvResident }))}
                     {numberSetting('Expert cache slots', 'Experts kept in VRAM. Zero lets the engine take what fits.', 0, 65536, 8, values.expertCache, expertCache => changeValues({ expertCache }))}
-                    {numberSetting('Draft window', 'Tokens verified per drafting step. Zero uses the model file’s own.', 0, 16, 1, values.spec, spec => changeValues({ spec }))}
+                    {numberSetting('Draft window', 'Tokens verified per drafting step. Zero uses the model file’s own; Qwen4-35B-A3B goes up to 32.', 0, 32, 1, values.spec, spec => changeValues({ spec }))}
                     {numberSetting('Prompt lookup window', 'Fills a draft from an earlier repeat of at least this many tokens. Zero uses the drafter alone.', 0, 64, 1, values.suffixDraft, suffixDraft => changeValues({ suffixDraft }))}
                     {numberSetting('RoPE scale', 'Factor for Linear or YaRN. Zero uses 1.', 0, 16, 0.25, values.ropeScale, ropeScale => changeValues({ ropeScale }))}
                 </div>

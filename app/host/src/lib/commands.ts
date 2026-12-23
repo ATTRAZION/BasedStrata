@@ -3,7 +3,7 @@ import { bindingFor, bindingEqual, eventBinding, type Binding } from './shortcut
 import type { IconName } from '../components/ui';
 import type { Route } from './router';
 import {
-  exportConversation, getState, go, newSession, pushToast,
+  exportConversation, exportConversationHtml, getState, go, newSession, pushToast,
   selectSession,
   restartEngine, restartBasalt, runBasalt, setFocus, setNavOpen, setPalette, setShortcuts, setTheme,
   toggleFocus, toggleRail, unloadModel,
@@ -51,6 +51,7 @@ export const APP_COMMANDS: AppCommand[] = [
   { id: 'monitor', label: 'Open Monitor', group: 'Engine', key: 'm', shift: true, icon: 'activity', palette: false, run: () => go('monitor') },
   { id: 'focus', label: 'Focus on the conversation', group: 'Session', key: 'f', shift: true, icon: 'chat', run: () => { go('chat', getState().activeSession ?? undefined); toggleFocus(); } },
   { id: 'export', label: 'Export conversation', hint: 'Download the active conversation as Markdown', keywords: 'save download markdown', group: 'Session', icon: 'download', slash: ['export'], available: () => getState().sessions.some(s => s.id === getState().activeSession && s.messages.length > 0), unavailable: 'Open a conversation with messages first.', run: () => exportConversation() },
+  { id: 'export-html', label: 'Export conversation as HTML', hint: 'Download the active conversation as a web page', keywords: 'save download html page', group: 'Session', icon: 'download', slash: ['export-html'], available: () => getState().sessions.some(s => s.id === getState().activeSession && s.messages.length > 0), unavailable: 'Open a conversation with messages first.', run: () => exportConversationHtml() },
   { id: 'setup', label: 'Run setup', hint: 'Check computer, pick a version and load', keywords: 'wizard onboarding install resume', group: 'Engine', icon: 'bolt', slash: ['setup'], run: () => go('setup') },
 ];
 

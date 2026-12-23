@@ -1,4 +1,5 @@
 import {localeTag} from '../lib/i18n';
+import { api } from '../lib/client';
 import { tr } from '../lib/i18n';
 import { sessionTitle } from '../lib/session-title';
 import { pauseForUpdate, resumeAfterUpdate } from '../lib/agent-pause';
@@ -586,6 +587,23 @@ export function ChatScreen() {
         const text = [pdfNote, extraText, rawDraft.trim()].filter(Boolean).join('\n\n');
         if (text === '/pause-for-update') { actions.setDraft(''); actions.clearAttachments(); void pauseForUpdate(); return; }
         if (text === '/resume-agents') { actions.setDraft(''); actions.clearAttachments(); void resumeAfterUpdate(); return; }
+        // "!command": run one shell command in the chat's folder now and put its output into the message box.
+        if (!streaming && session && !pdfNote && !extraText && text.startsWith('!')) {
+            const command = rawDraft.trim().replace(/^!\s*/, '');
+            if (!command)
+                return;
+            actions.setDraft('');
+            actions.clearAttachments();
+            void api.post<{ code: number; output: string }>('/api/chat/shell', { sessionId: session.id, command }).then(r => {
+                const out = r.output.trim() ? r.output.replace(/\s+$/, '') : (r.code === 0 ? '' : `(exit code ${r.code})`);
+                actions.setDraft(`$ ${command}\n${out ? out + '\n' : ''}`);
+                pushToast(r.code === 0 ? 'info' : 'error', tr('Command finished'), `exit code ${r.code}`);
+            }, error => {
+                actions.setDraft(rawDraft);
+                pushToast('error', tr('The command did not run'), plainFailureText(error instanceof Error ? error.message : String(error)).message);
+            });
+            return;
+        }
         if (!text && !queuedPhotos.length)
             return;
         if (streaming) {
@@ -1180,6 +1198,6 @@ function ToolCard({ tool: t }: {
     if (pending)
         return <p className="approval-wait small muted" role="status"><Icon name="clock" size={14}/>{tr("Waiting for your answer below")}</p>;
     const running = t.state === 'running';
-    return <details className="disclosure tool-summary" data-running={running || undefined}><summary><Icon name="chevron" size={14}/>{tr(t.verb ?? t.name)}{t.target ? <><span>·</span><span className="tool-summary__target" title={t.target}>{t.target}</span></> : null}<span>·</span>{running ? <span className="tool-summary__run" role="status">{tr("Running\u2026")}</span> : <><Icon name={t.state === 'denied' || t.state === 'error' ? 'x' : 'check'} size={14}/>{tr(t.state === 'denied' ? 'Denied' : t.state === 'error' ? 'Failed' : t.live && t.state === 'done' && t.approved ? 'Approved' : 'Done')}</>}</summary><div><code>{t.preview}</code><p className="small muted">{tr(t.result ?? t.effect)}</p></div></details>;
+    return <details className="disclosure tool-summary" data-running={running || undefined}><summary><Icon name="chevron" size={14}/>{tr(t.verb ?? t.name)}{t.target ? <><span>·</span><span className="tool-summary__target" title={t.target}>{t.target}</span></> : null}<span>·</span>{running ? <span className="tool-summary__run" role="status">{tr("Running\u2026")}</span> : <><Icon name={t.state === 'denied' || t.state === 'error' ? 'x' : 'check'} size={14}/>{tr(t.state === 'denied' ? 'Denied' : t.state === 'error' ? 'Failed' : t.live && t.state === 'done' && t.approved ? 'Approved' : 'Done')}</>}</summary><div><code>{t.preview}</code><p className="small muted">{tr(t.result ?? t.effect)}</p>{t.changes?.length ? <p className="small muted tool-summary__changes">{t.changes.slice(0, 8).map(c => `${c.path} ${c.status === 'added' ? `+${c.added ?? '?'}` : c.status === 'removed' ? `−${c.removed ?? '?'}` : `+${c.added ?? '?'} −${c.removed ?? '?'}`}`).join(' · ')}{t.changes.length > 8 ? ` · +${t.changes.length - 8}` : ''}</p> : null}</div></details>;
 }
 export { cx };

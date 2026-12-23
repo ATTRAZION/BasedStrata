@@ -40,6 +40,8 @@ import { MarkerStore, MAX_TOOL_FIXES, FIXING_STATUS, correctionText, endNote } f
 import { turnReceipt, writeTurnReceipt } from './turn-receipt.mjs';
 import { runAutoReview, reviewCard, shouldAutoReview } from './auto-review.mjs';
 import { undoAll, undoDirFor } from './undo-changes.mjs';
+import { captureSnapshot, recordDiff, restoreSnapshot, latestOfKind, listSnapshots, dropFrom } from './snapshots.mjs';
+import { allowDirFor, recordGrant } from './plugins/strata-gate.mjs';
 import { qwen4RouteCapabilities } from '../qwen4-capabilities.mjs';
 import { watchForWake } from './wake-watch.mjs';
 
@@ -388,7 +390,7 @@ export function createAgentBridge({ dataDir, componentsDir = null, bundledDir = 
     const optimizer = contextOptimizer();
     const profile = buildProfile({
       local: localInstances(), connections: connections(), gate, tools: toolSettings, skillsDir: skillsDir(),
-      proxyBase, searchMock, defaultLocalId: defaultLocalId(), workingMemory: env.STRATA_AGENT_WORKING_MEMORY !== '0', contextOptimizer: optimizer,
+      proxyBase, searchMock, defaultLocalId: defaultLocalId(), workingMemory: env.STRATA_AGENT_WORKING_MEMORY === '1', contextOptimizer: optimizer,
       visualBrowser: typeof visualBrowser === 'function' ? visualBrowser() : visualBrowser,
       cognitiveMemory: typeof cognitiveMemory === 'function' ? cognitiveMemory() : cognitiveMemory,
       goalChecksFile,
@@ -696,6 +698,13 @@ export function createAgentBridge({ dataDir, componentsDir = null, bundledDir = 
         let made = null;
         if (frame.tool.state === 'done' && (frame.tool.name === 'write' || frame.tool.name === 'edit')) { try { made = tracker.check(frame.tool.args?.file_path ?? frame.tool.args?.path, { explicit: true }); } catch { made = null; } }
         raw(frame);
+        if (frame.tool.state === 'done') {
+          // Per-call diff: the files this call added, changed or removed (shell commands included).
+          try {
+            const changes = recordDiff(sessionMap[c.id]?.cwd ?? workspacePath ?? process.cwd(), dataDir, sessionId, frame.tool.id);
+            if (changes?.length) frame.tool.changes = changes;
+          } catch { /* the diff is a courtesy */ }
+        }
         if (made) raw(made);
         if (guard) trip(guard.card(frame.tool));
         groups.card(frame.tool, made);
@@ -720,6 +729,10 @@ export function createAgentBridge({ dataDir, componentsDir = null, bundledDir = 
       onWait: () => reporter.set({ phase: 'starting', code: 'assistant-starting', text: 'Starting the assistant…' }),
     }), setupSignal);
     const { sessionId, fresh } = made ?? {};
+    // A snapshot before the message: /undo puts the folder back to here (all changes of the answer are reverted at once).
+    if (!adopt && message) {
+      try { captureSnapshot(sessionMap[chatId]?.cwd ?? workspacePath ?? process.cwd(), dataDir, sessionId, { kind: 'message', label: String(message).slice(0, 120) }); } catch { /* a snapshot never blocks a turn */ }
+    }
     const cancelled = () => { reporter.clear(); emit({ type: 'done', finishReason: 'aborted', cancelled: true, tokensIn: null, tokensOut: null, usageSource: 'unavailable', durationMs: 0, model: route.name, contextMax: route.contextWindow }); return { cancelled: true }; };
     if (!made) return cancelled();
 
@@ -2183,7 +2196,7 @@ ${note.text}
   }
 
   /** Answer one pending approval. `decision` is `approve` or `deny`. */
-  async function approve({ chatId, callId, decision }) {
+  async function approve({ chatId, callId, decision, remember = false }) {
     allowWork();
     const sessionId = sessionMap[chatId]?.sessionId;
     // A helper agent's question carries the helper's session id in front of its call id. Only a helper that belongs to
@@ -2202,6 +2215,11 @@ ${note.text}
     if (!rt?.hp.running) throw new AgentUnavailable('That question expired because the coding assistant restarted. Ask again.', 'approval-gone');
     pending.delete(key);
     if (pending.size === 0 && questions.size === 0) scheduleIdleReap();
+    // "Allow in this chat": remember this action for this chat before the tool runs again.
+    if (decision === 'approve' && remember && sessionId) {
+      const rawCallId = ownHelper ? String(callId).slice(String(maybeChild).length + 1) : String(callId);
+      try { recordGrant(allowDirFor(dataDir), sessionId, rawCallId); } catch { /* a failed write only means the next call asks again */ }
+    }
     try {
       await rt.gw.answerEvent({ clientId: entry.clientId ?? rt.clientId, eventId: entry.eventId, outcome: decision === 'approve' ? 'allowed-once' : 'rejected' });
     } catch (e) {
@@ -2309,7 +2327,7 @@ ${note.text}
     return say(FIT_TEXT.compactFailed);
   }
 
-  /** "/undo": put back the files the assistant changed since the last undo in this chat, and remove the files it created. */
+  /** "/undo": put the folder back to how it was before the last answer; "/undo step" goes back one change. */
   async function undoCommand(options) {
     const { chatId } = options;
     const c = chat(chatId);
@@ -2317,6 +2335,32 @@ ${note.text}
     if (c.turn || c.starting) return say('Stop the current answer first, then /undo can put the files back.');
     const sessionId = sessionMap[chatId]?.sessionId;
     if (!sessionId) return say('There are no changes to undo in this chat yet.');
+    // Snapshots first: they cover every change (edits, writes and shell commands) and go back to a message or one step.
+    const step = /^\/undo\s+step\s*$/i.test(String(options.message ?? '').trim());
+    const snapshots = listSnapshots(dataDir, sessionId);
+    if (snapshots.length) {
+      const snap = latestOfKind(dataDir, sessionId, step ? 'tool' : 'message');
+      const cwd = sessionMap[chatId]?.cwd ?? options.workspacePath ?? snap?.root ?? null;
+      if (snap && cwd) {
+        let r = null;
+        try { r = restoreSnapshot(cwd, dataDir, sessionId, snap.id); } catch { r = null; }
+        if (r) {
+          dropFrom(dataDir, sessionId, snap.at);
+          if (r.failed.length) {
+            const names = r.failed.map(p => String(p).split(/[\\/]/).pop()).slice(0, 8).join(', ');
+            return say('Some files could not be put back: {0}', [names]);
+          }
+          if (r.count) {
+            const parts = [
+              r.restored.length ? `put back ${r.restored.length} file${r.restored.length === 1 ? '' : 's'}` : '',
+              r.removed.length ? `removed ${r.removed.length} new file${r.removed.length === 1 ? '' : 's'}` : '',
+            ].filter(Boolean).join(' and ');
+            return say(step ? 'Undone the last step: {0}.' : 'Undone the last answer: {0}.', [parts]);
+          }
+        }
+      }
+      return say('There are no changes to undo in this chat yet.');
+    }
     let result;
     try { result = undoAll(tools()?.undoDir ?? undoDirFor(dataDir), sessionId); }
     catch { return say('The changes could not be undone.'); }
