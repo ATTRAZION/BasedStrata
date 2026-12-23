@@ -2,5 +2,18 @@
  "tl01": "Usa un nombre de servidor sencillo de hasta 32 caracteres: letras, números, guiones o guiones bajos.",
  "tl02": "Estos servidores de herramientas se han omitido porque sus nombres no están permitidos: {0}. Un nombre puede tener hasta 32 letras, números, guiones o guiones bajos.",
  "tl03": "Estos servidores de herramientas se han omitido porque no tienen programa ni dirección web: {0}.",
- "tl04": "Estos servidores de herramientas se han omitido porque otro tiene casi el mismo nombre: {0}."
+ "tl04": "Estos servidores de herramientas se han omitido porque otro tiene casi el mismo nombre: {0}.",
+ "tl05": "Hooks y comprobaciones",
+ "tl06": "Ejecutar una comprobación después de cada edición",
+ "tl07": "Después de que el asistente edite código, Strata ejecuta la comprobación del proyecto (TypeScript o Python) y devuelve los errores al asistente para que los corrija.",
+ "tl08": "Juego de herramientas pequeño",
+ "tl09": "Usa solo herramientas de archivos, consola y tareas, con una lista de herramientas más corta. Ideal para modelos locales pequeños.",
+ "tl10": "Mantener Bypass dentro de la carpeta del chat",
+ "tl11": "En el modo Bypass el asistente solo puede cambiar archivos de la carpeta del chat. La zona aislada bloquea otras carpetas y el acceso a la red.",
+ "tl12": "Tus hooks",
+ "tl13": "Tu comando se ejecuta en la carpeta del chat después de cada edición o al terminar una respuesta. Un hook posterior a una edición ve la salida y puede corregir lo que informe.",
+ "tl14": "Después de una edición",
+ "tl15": "Después de una respuesta",
+ "tl16": "Añadir hook",
+ "tl17": "Por ejemplo: npm test"
 }

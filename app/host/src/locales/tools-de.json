@@ -2,5 +2,18 @@
  "tl01": "Verwenden Sie einen einfachen Servernamen mit höchstens 32 Zeichen: Buchstaben, Zahlen, Bindestriche oder Unterstriche.",
  "tl02": "Diese Tool-Server wurden weggelassen, weil ihre Namen nicht erlaubt sind: {0}. Ein Name darf bis zu 32 Buchstaben, Zahlen, Bindestriche oder Unterstriche enthalten.",
  "tl03": "Diese Tool-Server wurden weggelassen, weil sie kein Programm und keine Webadresse haben: {0}.",
- "tl04": "Diese Tool-Server wurden weggelassen, weil ein anderer fast den gleichen Namen hat: {0}."
+ "tl04": "Diese Tool-Server wurden weggelassen, weil ein anderer fast den gleichen Namen hat: {0}.",
+ "tl05": "Hooks und Prüfungen",
+ "tl06": "Nach jeder Änderung eine Prüfung ausführen",
+ "tl07": "Nach einer Code-Änderung führt Strata die Prüfung des Projekts aus (TypeScript oder Python) und gibt die Fehler an den Assistenten zurück, damit er sie behebt.",
+ "tl08": "Kleiner Werkzeugsatz",
+ "tl09": "Nutzt nur Datei-, Shell- und Aufgaben-Werkzeuge mit einer kürzeren Werkzeugliste. Gut für kleine lokale Modelle.",
+ "tl10": "Bypass im Chat-Ordner halten",
+ "tl11": "Im Bypass-Modus darf der Assistent nur Dateien im Chat-Ordner ändern. Die Sandbox verweigert andere Ordner und den Netzzugriff.",
+ "tl12": "Ihre Hooks",
+ "tl13": "Ihr Befehl läuft im Chat-Ordner nach jeder Änderung oder am Ende einer Antwort. Ein Hook nach einer Änderung sieht die Ausgabe und kann beheben, was sie meldet.",
+ "tl14": "Nach einer Änderung",
+ "tl15": "Nach einer Antwort",
+ "tl16": "Hook hinzufügen",
+ "tl17": "Zum Beispiel: npm test"
 }

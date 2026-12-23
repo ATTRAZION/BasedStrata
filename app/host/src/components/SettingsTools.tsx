@@ -43,6 +43,14 @@ export interface ToolsState {
   runAsAdmin?: { enabled: boolean; available: boolean };
   /** #5737: the folders the assistant may not touch, as the person entered them (the server cleans them). */
   blockedFolders?: string[];
+  /** Your own hook commands: run after an edit (output goes to the assistant) or when an answer ends. */
+  hooks?: { id: string; event: 'after-edit' | 'after-turn'; command: string }[];
+  /** Run the project's own check (TypeScript or Python) after an edit and give the errors back to the assistant. */
+  autoCheck?: boolean;
+  /** Only files, shell, to-do, questions and preview: a short tool list for small local models. */
+  minimalTools?: boolean;
+  /** Bypass mode stays inside the chat folder (workspace-write sandbox). */
+  restrictBypass?: boolean;
   custom: CustomTool[];
 }
 
@@ -85,6 +93,8 @@ export function SettingsTools({ preview }: { preview?: ToolsState }) {
   const [remove, setRemove] = useState<CustomTool | null>(null);
   const [busy, setBusy] = useState(false);
   const [blockedDraft, setBlockedDraft] = useState('');
+  const [hookEvent, setHookEvent] = useState<'after-edit' | 'after-turn'>('after-edit');
+  const [hookCommand, setHookCommand] = useState('');
   const ime = useImeKeys();
 
   async function load() {
@@ -125,6 +135,7 @@ export function SettingsTools({ preview }: { preview?: ToolsState }) {
   const keyed = state.search.provider !== 'builtin';
   // #5737: blocked folders. A full path only (a drive, a folder on one, a network share; from / elsewhere): the server checks it again.
   const blockedList = state.blockedFolders ?? [];
+  const hooks = state.hooks ?? [];
   const isWindowsPath = state.runAsAdmin?.available === true;
   const blockedText = blockedDraft.trim().replace(/^"(.*)"$/, '$1');
   const blockedOk = isWindowsPath ? /^([A-Za-z]:([\\/].*)?|\\\\[^\\]+\\[^\\]+.*)$/.test(blockedText) : blockedText.startsWith('/');
@@ -170,6 +181,34 @@ export function SettingsTools({ preview }: { preview?: ToolsState }) {
     </section>
 
     <details className="disclosure"><summary>{tr('Safety & advanced')}</summary><div className="stack stack--lg" style={{ marginTop: 12 }}>
+    <section className="settings-section">
+      <h2 className="h4" style={{ marginBottom: 10 }}>{tr('Hooks and checks')}</h2>
+      <div className="st-card st-card--flush">
+        <Field label={tr('Run a check after each edit')} hint={tr('After the assistant edits code, Strata runs the project check (TypeScript or Python) and gives the errors back to the assistant to fix.')}>
+          <button className="st-toggle" role="switch" aria-checked={state.autoCheck === true} aria-label={tr('Run a check after each edit')} disabled={busy} onClick={() => void save({ autoCheck: !state.autoCheck })} />
+        </Field>
+        <Field label={tr('Small tool set')} hint={tr('Uses only file, shell and to-do tools with a shorter tool list. Good for small local models.')}>
+          <button className="st-toggle" role="switch" aria-checked={state.minimalTools === true} aria-label={tr('Small tool set')} disabled={busy} onClick={() => void save({ minimalTools: !state.minimalTools })} />
+        </Field>
+        <Field label={tr('Keep Bypass inside the chat folder')} hint={tr('In Bypass mode the assistant may change only files in the chat folder. The sandbox refuses other folders and network access.')}>
+          <button className="st-toggle" role="switch" aria-checked={state.restrictBypass === true} aria-label={tr('Keep Bypass inside the chat folder')} disabled={busy} onClick={() => void save({ restrictBypass: !state.restrictBypass })} />
+        </Field>
+      </div>
+    </section>
+    <section className="settings-section">
+      <h2 className="h4" style={{ marginBottom: 10 }}>{tr('Your hooks')}</h2>
+      <p className="small muted" style={{ marginBottom: 10 }}>{tr('Your command runs in the chat folder after each edit or when an answer ends. An after-edit hook sees the output and can fix what it reports.')}</p>
+      {hooks.length ? <div className="st-card st-card--flush">
+        {hooks.map(h => <Field key={h.id} label={<code className="blocked-folder">{h.command}</code>} hint={h.event === 'after-edit' ? tr('After an edit') : tr('After an answer')}>
+          <Btn size="sm" disabled={busy} onClick={() => void save({ hooks: { remove: h.id } })}>{tr('Remove')}</Btn>
+        </Field>)}
+      </div> : null}
+      <div className="row" style={{ marginTop: 12 }}>
+        <Select ariaLabel={tr('Your hooks')} value={hookEvent} options={[{ value: 'after-edit', label: tr('After an edit') }, { value: 'after-turn', label: tr('After an answer') }]} onChange={v => setHookEvent(v as 'after-edit' | 'after-turn')} />
+        <input className="st-input" style={{ flex: 1 }} aria-label={tr('Your hooks')} spellCheck={false} placeholder={tr('For example: npm test')} value={hookCommand} onChange={e => setHookCommand(e.target.value)} />
+        <Btn size="sm" icon="plus" disabled={busy || !hookCommand.trim()} onClick={() => { const command = hookCommand.trim(); setHookCommand(''); void save({ hooks: { add: { event: hookEvent, command } } }); }}>{tr('Add hook')}</Btn>
+      </div>
+    </section>
     {state.runAsAdmin?.available ? <section className="settings-section">
       <h2 className="h4" style={{ marginBottom: 10 }}>{tr('Run as administrator')}</h2>
       <div className="st-card st-card--flush">

@@ -35,7 +35,7 @@ and switches models on the fly — no restart, no hand-edited configs.
 | Model | Package | Context |
 |---|---|---|
 | Qwen4-35B-A3B | `Qwen4-35B-A3B-NVFP4.basalt` | up to 1,048,576 |
-| Qwen3.8-Flash-Next | `Qwen3.8-FN-GSQ-RCO-IQ3_S.basalt` | up to 262,144 |
+| Qwen4-35B-A3B-Uncensored | `Qwen4-35B-A3B-Uncensored-NVFP4.basalt` | up to 786,432 |
 
 The weights are not in the repository: the app looks for the `.basalt` packages in its models folder and,
 when one is missing, says where to put it.

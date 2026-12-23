@@ -67,6 +67,10 @@ const EDIT_RECOVERY_PLUGIN = fileURLToPath(new URL('./plugins/strata-edit-recove
 export const MODELS_PLUGIN = fileURLToPath(new URL('./plugins/strata-models.mjs', import.meta.url));
 const QUESTIONS_PLUGIN = fileURLToPath(new URL('./plugins/strata-questions.mjs', import.meta.url));
 export const SEARCH_PLUGIN = fileURLToPath(new URL('./plugins/strata-search.mjs', import.meta.url));
+/** The person's own hooks after an edit or a turn, and the automatic check after an edit (plugins/strata-hooks.mjs). */
+export const HOOKS_PLUGIN = fileURLToPath(new URL('./plugins/strata-hooks.mjs', import.meta.url));
+/** Remembers a file before the assistant edits it, so /undo can put it back (plugins/strata-undo.mjs). */
+export const UNDO_PLUGIN = fileURLToPath(new URL('./plugins/strata-undo.mjs', import.meta.url));
 /** The app's own tool server for the tools a person writes (instructions, commands). */
 export const CUSTOM_TOOLS_SCRIPT = fileURLToPath(new URL('./custom-tools-mcp.mjs', import.meta.url));
 /** Run as administrator (#5968): the app's one-tool server that asks Windows for the rights, one command at a time. */
@@ -78,7 +82,7 @@ export const MEMORY_MCP_SCRIPT = fileURLToPath(new URL('./strata-memory-mcp.mjs'
 const SEARCH_NAMES = Object.freeze({ builtin: 'DuckDuckGo, or Bing when DuckDuckGo is busy', exa: 'Exa', perplexity: 'Perplexity', deepseek: 'DeepSeek' });
 
 /** What Settings -> Tools says when nothing was chosen. */
-const NO_TOOLS_SETTINGS = Object.freeze({ off: new Set(), search: { provider: 'builtin', key: '' }, webWithoutAsking: false, browserEnabled: false, browserPath: null, browserCli: null, servers: {}, hasInstructionTools: false, hasCommandTools: false, runAsAdminEnabled: false, blockedFolders: [], toolFile: null });
+const NO_TOOLS_SETTINGS = Object.freeze({ off: new Set(), search: { provider: 'builtin', key: '' }, webWithoutAsking: false, browserEnabled: false, browserPath: null, browserCli: null, servers: {}, hasInstructionTools: false, hasCommandTools: false, runAsAdminEnabled: false, blockedFolders: [], toolFile: null, hooksFile: null, undoDir: null, autoCheck: false, minimalTools: false, restrictBypass: false });
 
 /**
  * The tool servers (MCP) set up for the model in Settings, as Harness client rows. Their tools appear to the agent as
@@ -530,7 +534,9 @@ export function buildProfile({ local = [], connections = [], gate = true, tools 
     ...(defaultRoute ? [{ id: 'agent-default-model', name: '@deepseek-ai/dsh-agent-default-model', config: { provider: defaultRoute.route, model: defaultRoute.modelId } }] : []),
     { id: 'llm-pi-ai', name: '@deepseek-ai/dsh-llm-pi-ai', config: { providers } },
     // The chat modes. Replacing the table also drops the Harness's own three presets: a chat is always in one of ours.
-    { id: 'permission', config: { presets: Object.fromEntries(Object.values(MODE_PRESETS).map(({ key, sandbox, approval, name, description }) => [key, { sandbox, approval, name, description }])), defaultPreset: MODE_PRESETS[DEFAULT_MODE].key } },
+    // Bypass normally runs without a sandbox (danger-full-access). The person's switch keeps it to the chat's folder (workspace-write):
+    // writes outside the folder and network calls are then refused by the Harness sandbox instead of running unasked.
+    { id: 'permission', config: { presets: Object.fromEntries(Object.values(MODE_PRESETS).map(({ key, sandbox, approval, name, description }) => [key, { sandbox: key === MODE_PRESETS.bypass.key && tools.restrictBypass === true ? 'workspace-write' : sandbox, approval, name, description }])), defaultPreset: MODE_PRESETS[DEFAULT_MODE].key } },
     { id: 'subagent', config: { maxActiveSubagents: slots > 0 ? Math.max(slots, MIN_LOCAL_HELPERS) : DEFAULT_API_HELPERS } },
     // Manual asks before a change runs, so the person sees one Approve/Deny card and nothing has happened yet.
     // Its web question names the search service the person chose (a keyed one only when its key is saved), and the person's switch skips the question.
@@ -539,6 +545,8 @@ export function buildProfile({ local = [], connections = [], gate = true, tools 
     { insert: [{ id: 'strata-context', name: CONTEXT_PLUGIN, config: {modelPanels,...(contextOptimizer?.enabled ? { contextOptimizer } : {})} }] },
     // Refuses `update_goal complete` while a file the goal must leave behind is missing or unverified.
     { insert: [{ id: 'strata-goal-check', name: GOAL_CHECK_PLUGIN, config: { file: goalChecksFile } }] },
+    // The person's hooks and the automatic check after an edit; the undo journal before each edit.
+    { insert: [{ id: 'strata-hooks', name: HOOKS_PLUGIN, config: { file: tools.hooksFile ?? null, autoCheck: tools.autoCheck === true } }, { id: 'strata-undo', name: UNDO_PLUGIN, config: { dir: tools.undoDir ?? null } }] },
     ...(workingMemory ? [{ insert: [
       { id: 'strata-working-memory', name: WORKING_MEMORY_PLUGIN, config: {} },
       { id: 'strata-edit-recovery', name: EDIT_RECOVERY_PLUGIN, config: {} },
@@ -550,7 +558,7 @@ export function buildProfile({ local = [], connections = [], gate = true, tools 
     ...(mcp.length || ownRows.length ? [{ insert: [...mcp, ...ownRows] }] : []),
     ...webRows,
     // The reminder tools would be a second scheduler beside the app's Tasks. The tool groups the person switched off in Settings -> Tools are left out.
-    { id: 'preset-standard', name: '@deepseek-ai/dsh-agent-preset', config: standardPreset({ off: tools.off, search: searchOn, skillsDir, compaction, compactionLimits, modelNames: subagentRoutes.length > 0, skillTool: process.env.STRATA_AGENT_ALL_TOOLS === '1' || hasEnabledSkills(skillsDir) }) },
+    { id: 'preset-standard', name: '@deepseek-ai/dsh-agent-preset', config: standardPreset({ off: tools.off, search: searchOn, skillsDir, compaction, compactionLimits, modelNames: subagentRoutes.length > 0, minimal: tools.minimalTools === true, skillTool: process.env.STRATA_AGENT_ALL_TOOLS === '1' || hasEnabledSkills(skillsDir) }) },
     // Strata names its chats itself; the Harness's own title request would be an extra model call on
     // every first prompt (and, for an API route, an unrequested one).
     { id: 'session-title-llm', disabled: true },
@@ -569,7 +577,7 @@ export function buildProfile({ local = [], connections = [], gate = true, tools 
   // The approval gate's own settings are in it too (the blocked folders, the search service it names, whether web needs no question): the gate reads them once, when the
   // Harness starts, so a change in Settings -> Tools reaches the next message only if it restarts the Harness (SAFETY: a blocked folder was not enforced until the host restarted).
   const gateEntry = entries.find(e => e.insert?.some(x => x.id === 'strata-gate')) ?? null;
-  const toolsSignature = createHash('sha256').update(JSON.stringify([mcp, ownRows, webRows, entries.find(e => e.id === 'preset-standard'), gateEntry, env.STRATA_SEARCH_KEY ?? '', mcpEnv, ...(contextOptimizer?.enabled ? [contextOptimizer] : [])])).digest('hex').slice(0, 16);
+  const toolsSignature = createHash('sha256').update(JSON.stringify([mcp, ownRows, webRows, entries.find(e => e.id === 'preset-standard'), gateEntry, entries.find(e => e.insert?.some(x => x.id === 'strata-hooks')), env.STRATA_SEARCH_KEY ?? '', mcpEnv, ...(contextOptimizer?.enabled ? [contextOptimizer] : [])])).digest('hex').slice(0, 16);
   return { patch, env, routes, defaultRoute, signature, toolsSignature, shapeTargets, mcpSkipped };
 }
 

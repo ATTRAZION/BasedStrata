@@ -75,7 +75,7 @@ export function agentPromptFor(platform = process.platform, { modelNames = false
  * @param {{platform?: string, search?: boolean}} [options]
  * @returns {object} the `config` of the `preset-standard` row
  */
-export function standardPreset({ platform = process.platform, search = false, off = new Set(), skillsDir = null, skillTool = true, compaction = [], compactionLimits = {}, modelNames = false } = {}) {
+export function standardPreset({ platform = process.platform, search = false, off = new Set(), skillsDir = null, skillTool = true, compaction = [], compactionLimits = {}, modelNames = false, minimal = false } = {}) {
   const windows = platform === 'win32';
   const plugins = [
     { id: 'persona', name: '@deepseek-ai/dsh-persona', config: { prefix: agentPromptFor(platform, { modelNames }), complete: true, includeRuntimeContext: false } },
@@ -118,7 +118,11 @@ export function standardPreset({ platform = process.platform, search = false, of
     { id: 'present', name: '@deepseek-ai/dsh-tool-present' },
     { id: 'tool-plugin-manager', name: '@deepseek-ai/dsh-plugin-manager/tools', disabled: true },
   ];
+  // "Small tool set" (Settings -> Tools): only the tools a small local model uses well: files, shell, to-do, questions, preview.
+  // No helpers, goals, skills, web, workflow or subagent tools, so the tool list the model pays for on every step stays short.
+  const minimalIds = new Set(['persona', 'agent-instructions', 'time-context', windows ? 'tool-pwsh' : 'tool-bash', 'tool-fs', 'tool-fs-search', 'tool-todo', 'compaction', 'tool-ask-user', 'present']);
+  const scoped = minimal ? plugins.filter(p => minimalIds.has(p.id)) : plugins;
   // The groups the person switched off in Settings -> Tools; a web plugin with both halves off is not loaded at all.
-  const kept = withoutDisabled(plugins, off).filter(p => p.id !== 'tool-web' || p.config.fetch || p.config.search);
+  const kept = withoutDisabled(scoped, off).filter(p => p.id !== 'tool-web' || p.config.fetch || p.config.search);
   return { id: 'standard', order: 1, plugins: kept };
 }

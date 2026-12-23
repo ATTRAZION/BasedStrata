@@ -39,6 +39,7 @@ import { cutNotice, cutNudge } from './reply-cut.mjs';
 import { MarkerStore, MAX_TOOL_FIXES, FIXING_STATUS, correctionText, endNote } from './tool-fix.mjs';
 import { turnReceipt, writeTurnReceipt } from './turn-receipt.mjs';
 import { runAutoReview, reviewCard, shouldAutoReview } from './auto-review.mjs';
+import { undoAll, undoDirFor } from './undo-changes.mjs';
 import { qwen4RouteCapabilities } from '../qwen4-capabilities.mjs';
 import { watchForWake } from './wake-watch.mjs';
 
@@ -2308,6 +2309,29 @@ ${note.text}
     return say(FIT_TEXT.compactFailed);
   }
 
+  /** "/undo": put back the files the assistant changed since the last undo in this chat, and remove the files it created. */
+  async function undoCommand(options) {
+    const { chatId } = options;
+    const c = chat(chatId);
+    const say = (template, values = []) => sayKey(options, template, values);
+    if (c.turn || c.starting) return say('Stop the current answer first, then /undo can put the files back.');
+    const sessionId = sessionMap[chatId]?.sessionId;
+    if (!sessionId) return say('There are no changes to undo in this chat yet.');
+    let result;
+    try { result = undoAll(tools()?.undoDir ?? undoDirFor(dataDir), sessionId); }
+    catch { return say('The changes could not be undone.'); }
+    if (!result.count) return say('There are no changes to undo in this chat yet.');
+    if (result.failed.length) {
+      const names = result.failed.map(p => String(p).split(/[\\/]/).pop()).slice(0, 8).join(', ');
+      return say('Some files could not be put back: {0}', [names]);
+    }
+    const parts = [
+      result.restored.length ? `put back ${result.restored.length} file${result.restored.length === 1 ? '' : 's'}` : '',
+      result.removed.length ? `removed ${result.removed.length} new file${result.removed.length === 1 ? '' : 's'}` : '',
+    ].filter(Boolean).join(' and ');
+    return say('Undone: {0}.', [parts]);
+  }
+
   /** Summarise the older part of a session with the Harness's own /compact. Best effort: the next message compacts again by itself when it must. */
   async function compactSession(runtime, sessionId) {
     try {
@@ -2571,7 +2595,7 @@ ${note.text}
       ?? null;
   }
 
-  return { prepareForUpdate, resumeAfterUpdate, compactCommand, messageHelper, stopHelper, helperState, answerQuestion, goalState, goalControl, harnessDir, status, turnOf, runningTurns, wokenTurns, attach, runTurn, goalCommand, planCommand, researchCommand, llmTarget, noteToolMarker, setPlanBriefing, resetSession, reopenPlan, skipStep, planGoal, planControl, planState, steerMessage, queueMessage, cancelQueued, takeQueue, forget, approve, setMode, stop, pendingFor, pendingAll, close, sessionOf: chatId => sessionMap[chatId]?.sessionId ?? null, workingFolder: chatId => sessionMap[chatId]?.cwd ?? null, isRunning: chatId => !!chats.get(chatId)?.turn, resumeSavedGoals, _debug: () => ({ rt, sessionMap, chats, goalStore }) };
+  return { prepareForUpdate, resumeAfterUpdate, compactCommand, undoCommand, messageHelper, stopHelper, helperState, answerQuestion, goalState, goalControl, harnessDir, status, turnOf, runningTurns, wokenTurns, attach, runTurn, goalCommand, planCommand, researchCommand, llmTarget, noteToolMarker, setPlanBriefing, resetSession, reopenPlan, skipStep, planGoal, planControl, planState, steerMessage, queueMessage, cancelQueued, takeQueue, forget, approve, setMode, stop, pendingFor, pendingAll, close, sessionOf: chatId => sessionMap[chatId]?.sessionId ?? null, workingFolder: chatId => sessionMap[chatId]?.cwd ?? null, isRunning: chatId => !!chats.get(chatId)?.turn, resumeSavedGoals, _debug: () => ({ rt, sessionMap, chats, goalStore }) };
 }
 
 /** A goal that stopped by itself, in words. */

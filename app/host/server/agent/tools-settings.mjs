@@ -23,6 +23,14 @@ const MAX_CUSTOM = 40;
 
 export const INSTRUCTIONS_SERVER = 'strata-instructions';
 export const COMMANDS_SERVER = 'strata-commands';
+export const HOOK_EVENTS = ['after-edit', 'after-turn'];
+const MAX_HOOKS = 10;
+function normalizeHooks(raw) {
+  return (Array.isArray(raw) ? raw : [])
+    .filter(h => h && HOOK_EVENTS.includes(h.event) && typeof h.command === 'string' && h.command.trim())
+    .slice(0, MAX_HOOKS)
+    .map((h, i) => ({ id: clean(h.id, 40) || `hook_${i + 1}`, event: h.event, command: clean(h.command, 2000).replace(/[\r\n]+/g, ' ').trim() }));
+}
 
 const slug = value => String(value).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'tool';
 const clean = (value, max) => String(value ?? '').replace(/\0/g, '').slice(0, max);
@@ -36,6 +44,12 @@ function normalize(raw, platform = process.platform) {
     browser: { enabled: r.browser?.enabled === true },
     // Manual mode asks once per chat before the first web search or page. This switch (off unless the person turned it on) skips that question.
     webWithoutAsking: r.webWithoutAsking === true,
+    // Automation: the person's own hook commands (after-edit, after-turn), the automatic check after an edit, a smaller tool set
+    // for small local models, and a Bypass mode that stays inside the chat folder.
+    hooks: normalizeHooks(r.hooks),
+    autoCheck: r.autoCheck === true,
+    minimalTools: r.minimalTools === true,
+    restrictBypass: r.restrictBypass === true,
     // #5968: Run as administrator (Windows only). Off unless the person turned it on; Windows asks for every call anyway.
     runAsAdmin: r.runAsAdmin === true,
     // #5737: folders the assistant may not touch, in any mode (blocked-folders.mjs; the approval gate refuses calls that name them)
@@ -103,6 +117,14 @@ const idFor = (name, existing) => {
 export function createAgentTools({ read, write, dataDir, browser = () => ({ found: false, name: null }), platform = process.platform }) {
   const state = () => normalize(read(), platform);
   const filePath = join(dataDir, 'agent', 'custom-tools.json');
+  const hooksPath = join(dataDir, 'agent', 'hooks.json');
+  /** The hook file the automation plugin reads: the hooks are the same after every restart and Settings save. */
+  function writeHookFile(s) {
+    mkdirSync(join(dataDir, 'agent'), { recursive: true });
+    const tmp = `${hooksPath}.tmp`;
+    writeFileSync(tmp, JSON.stringify({ hooks: s.hooks }, null, 1));
+    renameSync(tmp, hooksPath);
+  }
 
   /** The file the app's own tool server reads: instruction tools and command tools that are on. */
   function writeToolFile(s) {
@@ -119,7 +141,7 @@ export function createAgentTools({ read, write, dataDir, browser = () => ({ foun
     return { instructions: Object.keys(instructions).length, commands: Object.keys(commands).length };
   }
 
-  const save = s => { write(s); writeToolFile(s); };
+  const save = s => { write(s); writeToolFile(s); writeHookFile(s); };
 
   function view() {
     const s = state();
@@ -130,6 +152,10 @@ export function createAgentTools({ read, write, dataDir, browser = () => ({ foun
       webWithoutAsking: s.webWithoutAsking,
       runAsAdmin: { enabled: s.runAsAdmin, available: platform === 'win32' },
       blockedFolders: s.blockedFolders,
+      hooks: s.hooks,
+      autoCheck: s.autoCheck,
+      minimalTools: s.minimalTools,
+      restrictBypass: s.restrictBypass,
       // `found` means the browser tool can run: a browser on this computer AND the tool server in the agent component.
       browser: { enabled: s.browser.enabled, found: !!(probe.found && probe.cli), name: probe.name ?? null, ...(probe.found && !probe.cli ? { missing: 'component' } : {}) },
       custom: s.custom.map(t => ({
@@ -170,6 +196,11 @@ export function createAgentTools({ read, write, dataDir, browser = () => ({ foun
         hasInstructionTools: custom.some(t => t.kind === 'instructions'),
         hasCommandTools: custom.some(t => t.kind === 'command'),
         toolFile: filePath,
+        hooksFile: hooksPath,
+        undoDir: join(dataDir, 'agent', 'undo'),
+        autoCheck: s.autoCheck,
+        minimalTools: s.minimalTools,
+        restrictBypass: s.restrictBypass,
       };
     },
     update(change) {
@@ -193,6 +224,20 @@ export function createAgentTools({ read, write, dataDir, browser = () => ({ foun
         }
       }
       if (typeof change?.webWithoutAsking === 'boolean') s.webWithoutAsking = change.webWithoutAsking;
+      if (typeof change?.autoCheck === 'boolean') s.autoCheck = change.autoCheck;
+      if (typeof change?.minimalTools === 'boolean') s.minimalTools = change.minimalTools;
+      if (typeof change?.restrictBypass === 'boolean') s.restrictBypass = change.restrictBypass;
+      if (change?.hooks?.add !== undefined) {
+        const event = change.hooks.add?.event;
+        if (!HOOK_EVENTS.includes(event)) throw new Error('Choose when the hook runs: after an edit or after an answer.');
+        const command = clean(change.hooks.add?.command, 2000).replace(/[\r\n]+/g, ' ').trim();
+        if (!command) throw new Error('Enter the command to run.');
+        if (s.hooks.length >= MAX_HOOKS) throw new Error(`You can add up to ${MAX_HOOKS} hooks.`);
+        let id = `hook_${s.hooks.length + 1}`;
+        while (s.hooks.some(h => h.id === id)) id = `${id}_x`;
+        s.hooks = [...s.hooks, { id, event, command }];
+      }
+      if (typeof change?.hooks?.remove === 'string') s.hooks = s.hooks.filter(h => h.id !== change.hooks.remove);
       if (change?.runAsAdmin && typeof change.runAsAdmin.enabled === 'boolean') s.runAsAdmin = change.runAsAdmin.enabled;
       if (change?.blockedFolders?.add !== undefined) {
         const { folder, error } = checkFolder(change.blockedFolders.add, platform);
@@ -239,6 +284,6 @@ export function createAgentTools({ read, write, dataDir, browser = () => ({ foun
       return view();
     },
     /** Make sure the tool server's file exists (host start). */
-    ensureFile() { writeToolFile(state()); },
+    ensureFile() { const s = state(); writeToolFile(s); writeHookFile(s); },
   };
 }

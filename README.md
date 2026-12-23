@@ -35,7 +35,7 @@
 | Модель | Пакет | Контекст |
 |---|---|---|
 | Qwen4-35B-A3B | `Qwen4-35B-A3B-NVFP4.basalt` | до 1 048 576 |
-| Qwen3.8-Flash-Next | `Qwen3.8-FN-GSQ-RCO-IQ3_S.basalt` | до 262 144 |
+| Qwen4-35B-A3B-Uncensored | `Qwen4-35B-A3B-Uncensored-NVFP4.basalt` | до 786 432 |
 
 Веса в репозиторий не входят: приложение ищет `.basalt`-пакеты в своей папке моделей и, если файла нет,
 говорит, куда его положить.
