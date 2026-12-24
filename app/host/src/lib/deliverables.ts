@@ -16,7 +16,9 @@ export interface GroupFile { path: string; name: string; kind: DeliverableKind; 
 export interface GroupLive { label?: string; output?: string;
   /** A file being written right now (from `message.drafts`): characters so far, lines so far and the last lines of the text. */
   bytes?: number; lines?: number; tail?: string }
-export interface ActivityGroup { id: string; closed: boolean; line: string; added: number; removed: number; files: GroupFile[]; live?: GroupLive }
+/** One counted tool call of a run: what it is (kind), its tool name and the command, path or query it worked on. */
+export interface GroupItem { kind: string; name: string; detail: string }
+export interface ActivityGroup { id: string; closed: boolean; line: string; added: number; removed: number; files: GroupFile[]; items?: GroupItem[]; live?: GroupLive }
 export type MessageBlock = { kind: 'text'; text: string } | ({ kind: 'group' } & ActivityGroup);
 
 const KINDS = ['html', 'markdown', 'pdf', 'csv', 'image', 'code', 'text', 'other'];
@@ -41,10 +43,19 @@ export function readGroup(raw: unknown): ActivityGroup | null {
     const d = readDeliverable(x);
     return d ? [{ path: d.path, name: d.name, kind: d.kind, status: d.status, added: d.added, removed: d.removed }] : [];
   }) : [];
+  const itemKinds = ['command', 'read', 'edit', 'search', 'web', 'browser', 'helper', 'other'];
+  const items = Array.isArray(g.items) ? g.items.flatMap((x): GroupItem[] => {
+    if (!x || typeof x !== 'object') return [];
+    const it = x as Record<string, unknown>;
+    const detail = typeof it.detail === 'string' ? it.detail : '';
+    const name = typeof it.name === 'string' ? it.name : '';
+    if (!detail && !name) return [];
+    return [{ kind: itemKinds.includes(String(it.kind)) ? String(it.kind) : 'other', name, detail }];
+  }) : [];
   const liveRaw = g.live && typeof g.live === 'object' ? g.live as Record<string, unknown> : null;
   const last = (text: string) => text.trim().split(/\r?\n/).at(-1)!.slice(0, 200);
   const live: GroupLive | undefined = liveRaw && g.closed !== true ? { ...(typeof liveRaw.label === 'string' && liveRaw.label ? { label: liveRaw.label.slice(0, 160) } : {}), ...(typeof liveRaw.output === 'string' && liveRaw.output.trim() ? { output: last(liveRaw.output) } : {}) } : undefined;
-  return { id: g.id, closed: g.closed === true, line: typeof g.line === 'string' ? g.line : '', added: num(g.added), removed: num(g.removed), files, ...(live && (live.label || live.output) ? { live } : {}) };
+  return { id: g.id, closed: g.closed === true, line: typeof g.line === 'string' ? g.line : '', added: num(g.added), removed: num(g.removed), files, ...(items.length ? { items } : {}), ...(live && (live.label || live.output) ? { live } : {}) };
 }
 
 /** The `skills-used` frame: the skills this reply used, each with the name the person gave it and a one-line description. */

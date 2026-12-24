@@ -10,7 +10,7 @@ import { pushToast } from '../lib/store';
 import { plainFailureText } from '../lib/plain-errors';
 import { FloatingMenu } from './FloatingMenu';
 import { CopyMenuItem } from './CopyBtn';
-import { Icon } from './ui';
+import { Icon, type IconName } from './ui';
 import { groupSentence } from '../lib/group-line';
 
 const problem = (title: string, e: unknown) => pushToast('error', tr(title), plainFailureText(e instanceof Error ? e.message : String(e)).message);
@@ -171,13 +171,16 @@ export function ActivityLine({ group, sessionId, onPreview }: { group: ActivityG
   const sentence = polishEnglishActivity(groupSentence(group.line.replace(/\s*\+\d+\s*[−-]\s*\d+\s*$/, '')), group.files.length);
   // While the run is open this is the live step: the host's own words for it when it sends them, else the line it already had.
   const live = !group.closed;
-  const singleFile = group.files.length === 1 ? group.files[0] : null;
+  const items = group.items ?? [];
+  const singleFile = group.files.length === 1 && !items.length ? group.files[0] : null;
+  const expandable = !singleFile && (group.files.length > 1 || items.length > 0);
+  const itemIcon = (kind: string): IconName => kind === 'command' ? 'bolt' : kind === 'search' ? 'search' : kind === 'edit' ? 'pencil' : kind === 'read' ? 'file' : kind === 'helper' ? 'experts' : kind === 'web' ? 'link' : 'tool';
   return <><div className="act" data-open={(open && !singleFile) || undefined} data-live={live || undefined}>
     <button
       type="button"
       className="act__line"
       aria-expanded={singleFile ? undefined : open}
-      disabled={!group.files.length}
+      disabled={!group.files.length && !items.length}
       onClick={() => {
         if (singleFile) void showOf(singleFile, sessionId, onPreview, singleFile.kind);
         else setOpen(v => !v);
@@ -192,11 +195,15 @@ export function ActivityLine({ group, sessionId, onPreview }: { group: ActivityG
       ) : null}
       {live && group.live?.bytes ? <span className="act__meta">{draftSize(group.live.bytes)}{group.live.lines && group.live.lines > 1 ? <> {"\u00B7"} {tr("{0} lines", [group.live.lines])}</> : null}</span> : null}
       {group.added || group.removed ? <Plusminus added={group.added} removed={group.removed}/> : null}
-      {group.files.length > 1 ? <Icon name="chevron" size={14} className="act__chev"/> : null}
+      {expandable ? <Icon name="chevron" size={14} className="act__chev"/> : null}
       {!group.closed ? <span className="act__live" aria-hidden="true"/> : null}
     </button>
     {picture ? <img className="act__thumb" src={rawUrlOf(sessionId, picture.path)} alt="" loading="lazy" onClick={() => void showOf(picture, sessionId, onPreview)}/> : null}
     {!picture && browserFrame ? <img className="act__thumb" src={browserFrame} alt="" loading="lazy" onClick={() => onPreview({ id: browserTabId(sessionId), kind: 'image', title: browserView?.title || tr('Live Browser'), url: browserFrame, at: Date.now() })}/> : null}
+    {open && !singleFile && items.length ? <ul className="act__items">{items.map((it, i) => <li key={`${i}-${it.detail}`} data-kind={it.kind}>
+      <Icon name={itemIcon(it.kind)} size={13}/>
+      {it.detail ? <code className="act__idetail" title={it.detail}>{it.detail}</code> : <span className="act__iname">{it.name}</span>}
+    </li>)}</ul> : null}
     {open && !singleFile ? <ul className="act__files">{group.files.map(f => { const dir = dirOf(f.path); return <li key={f.path}><button type="button" title={f.path} onClick={() => void showOf(f, sessionId, onPreview, f.kind)}><Icon name="file" size={14}/><span className="act__fname">{f.name}</span>{dir ? <span className="act__fdir">{dir}</span> : null}{f.added || f.removed ? <Plusminus added={f.added} removed={f.removed}/> : null}</button></li>; })}</ul> : null}
   </div>
     {live && group.live?.output ? <p className="act__output" title={group.live.output}>{group.live.output}</p> : null}

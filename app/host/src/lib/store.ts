@@ -2566,19 +2566,24 @@ export async function sendMessage(text: string, options: { fromLoop?: boolean; g
           // The banner is only the current state. Keep each meaningful change on
           // the reply too, so a quiet non-thinking turn is still inspectable.
           const text = typeof frame.text === 'string' ? frame.text.trim() : '';
+          // What the step works on (status.mjs args.target): the command, the file path, the pattern or the address.
+          const detailRaw = (frame.args as { target?: unknown } | undefined)?.target;
+          const detail = typeof detailRaw === 'string' && detailRaw.trim() ? detailRaw.trim().slice(0, 160) : undefined;
           if (text) patchAssistant(m => {
             const now = Date.now();
             const activity = [...(m.activity ?? [])];
             const prev = activity.at(-1);
             if (!prev) {
-              activity.push({ text, at: now });
+              activity.push({ text, at: now, ...(detail ? { detail } : {}) });
             } else if (prev.text !== text) {
               const prev2 = activity.at(-2);
               if (prev2 && isProgressiveActivityUpdate(prev2.text, text) && isProgressiveActivityUpdate(prev.text, text)) {
-                activity[activity.length - 1] = { text, at: now };
+                activity[activity.length - 1] = { text, at: now, ...((detail ?? prev.detail) ? { detail: detail ?? prev.detail } : {}) };
               } else {
-                activity.push({ text, at: now });
+                activity.push({ text, at: now, ...(detail ? { detail } : {}) });
               }
+            } else if (detail && prev.detail !== detail) {
+              activity[activity.length - 1] = { ...prev, detail };
             }
             return { ...m, activity: activity.slice(-80) };
           });

@@ -7580,6 +7580,12 @@ textarea {
 .act__output { margin: -4px 0 8px; padding-left: 1px; min-height: 1.4em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--st-font-mono); font-size: var(--st-fs-xs); line-height: 1.4; color: var(--st-ink-muted); }
 .act__thumb { width: 44px; height: 30px; object-fit: cover; border-radius: 6px; border: 1px solid var(--st-line); cursor: pointer; }
 .act__files { flex-basis: 100%; list-style: none; margin: 0; padding: 0 0 0 4px; display: flex; flex-direction: column; }
+/* Each counted call of a run: what it worked on (the command, the search pattern, the file path, the address). */
+.act__items { flex-basis: 100%; list-style: none; margin: 0; padding: 0 0 0 4px; display: flex; flex-direction: column; gap: 2px; }
+.act__items li { display: flex; align-items: flex-start; gap: 8px; padding: 3px 0; min-width: 0; color: var(--st-ink-soft); }
+.act__items li > svg { flex: none; margin-top: 3px; color: var(--st-icon); }
+.act__idetail { flex: 1 1 auto; min-width: 0; padding: 1px 6px; border-radius: 5px; background: var(--st-surface-2); font-family: var(--st-font-mono); font-size: var(--st-fs-xs); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--st-ink); }
+.act__iname { font-size: var(--st-fs-xs); color: var(--st-ink-muted); }
 .act__skill { display: inline-flex; align-items: center; gap: 8px; padding: 4px 0; color: var(--st-ink-soft); }
 .act__skill .small { margin-left: 6px; }
 .act__files button { display: inline-flex; align-items: center; gap: 8px; padding: 4px 0; border: 0; background: transparent; color: var(--st-ink-soft); font: inherit; cursor: pointer; }

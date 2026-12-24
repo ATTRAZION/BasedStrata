@@ -1133,7 +1133,6 @@ function MessageView({ message: m, isLast, onEditPrompt, onPreview, onClosePrevi
       </div>);
     }
     return (<div className="st-msg st-msg--assistant" data-message-id={m.id} data-last={isLast || undefined} data-streaming={m.streaming || undefined} data-error={m.error ? 'true' : undefined}>
-      {tr(m.reasoning ? <ReasoningBlock message={m} workSteps={workLog?.steps} totalDurationMs={workLog?.totalDurationMs}/> : null)}
       {tr(stageSummary && !planCard && !m.timeSkipId ? <StageChecklist summary={stageSummary} streaming={!!m.streaming} startedAt={Date.parse(m.at) || Date.now()} finishedDurationMs={m.durationMs ?? workLog?.totalDurationMs}/> : null)}
 
 
@@ -1156,6 +1155,7 @@ function MessageView({ message: m, isLast, onEditPrompt, onPreview, onClosePrevi
         {/* the caret follows the text being written; after an activity line it hung on a row of its own and the reply jumped when the text went on */}
         {tr(m.streaming && m.content && !m.drafts?.length && (!grouped || m.blocks!.at(-1)?.kind === 'text') ? <span className="caret" aria-hidden="true"/> : null)}
       </div> : null)}
+      {tr(m.reasoning ? <ReasoningBlock message={m} workSteps={workLog?.steps} totalDurationMs={workLog?.totalDurationMs}/> : null)}
       {tr(m.streaming && m.deliverables?.length && !m.timeSkipId ? <WorkingFiles files={m.deliverables} sessionId={activeSession ?? ''} onPreview={onPreview}/> : null)}
       {tr(m.review ? <ReviewCard review={m.review}/> : null)}
       {tr(m.skills?.length && !m.streaming ? <SkillsUsed skills={m.skills}/> : null)}

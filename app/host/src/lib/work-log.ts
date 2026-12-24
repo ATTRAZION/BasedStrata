@@ -3,6 +3,8 @@ import type { IconName } from '../components/ui';
 export interface RawActivityEntry {
   text: string;
   at: number;
+  /** What the step worked on: the command, the file path, the search pattern or the web address. */
+  detail?: string;
 }
 
 export type WorkLogKind = 'start' | 'read' | 'think' | 'search' | 'write' | 'tool' | 'agent' | 'done' | 'error';
@@ -195,6 +197,7 @@ export function summarizeWorkLog(
     text: string;
     firstAt: number;
     lastAt: number;
+    detail?: string;
   }
 
   const buckets: Bucket[] = [];
@@ -202,12 +205,14 @@ export function summarizeWorkLog(
     const text = typeof item?.text === 'string' ? item.text.trim() : '';
     if (!text) continue;
     const at = Number.isFinite(item.at) ? item.at : 0;
+    const detail = typeof item.detail === 'string' && item.detail.trim() ? item.detail.trim().slice(0, 160) : undefined;
     const prev = buckets.at(-1);
     if (prev && isProgressiveActivityUpdate(prev.text, text)) {
       prev.text = text;
+      if (detail) prev.detail = detail;
       if (at > prev.lastAt) prev.lastAt = at;
     } else {
-      buckets.push({ text, firstAt: at, lastAt: at });
+      buckets.push({ text, firstAt: at, lastAt: at, ...(detail ? { detail } : {}) });
     }
   }
 
@@ -224,12 +229,13 @@ export function summarizeWorkLog(
       : bucket.lastAt - bucket.firstAt;
     const durationMs = Number.isFinite(rawDelta) && rawDelta >= 250 ? rawDelta : undefined;
     const meta = classifyStep(bucket.text, isLiveLast);
+    const badge = meta.badge ?? (bucket.detail && (meta.kind === 'tool' || meta.kind === 'read' || meta.kind === 'search' || meta.kind === 'write' || meta.kind === 'agent') ? bucket.detail : undefined);
     return {
       key: `${bucket.firstAt}-${idx}`,
       kind: meta.kind,
       icon: meta.icon,
       title: meta.title,
-      badge: meta.badge,
+      badge,
       durationMs,
       live: isLiveLast && meta.kind !== 'done' && meta.kind !== 'error',
     };

@@ -217,13 +217,26 @@ export function groupLine(counts, added, removed) {
   return (added || removed) ? `${text} +${added ?? 0} −${removed ?? 0}` : text;
 }
 
+/** What one counted tool call worked on: the command, the search pattern, the file path or the web address. */
+const toolDetail = tool => {
+  const a = tool?.args ?? {};
+  const s = v => Array.isArray(v) ? v.filter(x => typeof x === 'string').join(' ') : typeof v === 'string' ? v : '';
+  const kind = KIND_OF(tool?.name);
+  const file = s(a.file_path ?? a.path ?? a.filePath);
+  const raw = kind === 'command' ? s(a.command ?? a.cmd)
+    : kind === 'search' ? [s(a.pattern ?? a.query ?? a.q), file].filter(Boolean).join(' ')
+      : kind === 'web' ? s(a.url ?? a.query)
+        : file || s(tool?.target);
+  return String(raw || tool?.target || '').replace(/\s+/g, ' ').trim().slice(0, 400);
+};
+
 export class ActivityGroups {
   constructor({ emit, tracker = null }) { this.emit = emit; this.tracker = tracker; this.seq = 0; this.current = null; this.seen = new Set(); }
-  #open() { if (!this.current) this.current = { id: `g${++this.seq}`, counts: {}, files: new Map(), added: 0, removed: 0, tools: 0 }; return this.current; }
+  #open() { if (!this.current) this.current = { id: `g${++this.seq}`, counts: {}, files: new Map(), items: [], added: 0, removed: 0, tools: 0 }; return this.current; }
   #send(closed) {
     const g = this.current; if (!g) return;
     const files = [...g.files.values()];
-    this.emit({ type: 'activity-group', id: g.id, closed, counts: { ...g.counts }, files, added: g.added, removed: g.removed, tools: g.tools, line: groupLine(g.counts, g.added, g.removed) });
+    this.emit({ type: 'activity-group', id: g.id, closed, counts: { ...g.counts }, files, items: g.items, added: g.added, removed: g.removed, tools: g.tools, line: groupLine(g.counts, g.added, g.removed) });
   }
   /** A tool card frame (every state change). Counted once, when it is done or has failed. */
   card(tool, deliverable = null) {
@@ -235,6 +248,7 @@ export class ActivityGroups {
     if (tool.state === 'denied') return;
     const g = this.#open(); const kind = KIND_OF(tool.name);
     g.counts[kind] = (g.counts[kind] ?? 0) + 1; g.tools += 1;
+    if (g.items.length < 200) g.items.push({ kind, name: String(tool.name ?? ''), detail: toolDetail(tool) });
     if (deliverable) this.#file(deliverable, false);
     this.#send(false);
   }
