@@ -26,5 +26,7 @@
  "tl25": "The command did not run",
  "tl26": "Put the files back to how they were before the last answer",
  "tl27": "Undo only the last change",
- "tl28": "Runs in the chat folder without the model."
+ "tl28": "Runs in the chat folder without the model.",
+ "tl29": "Permissions and blocks",
+ "tl30": "These switches can block the assistant. Turn them off to let it work without limits."
 }

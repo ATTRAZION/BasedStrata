@@ -187,13 +187,15 @@ test('protected files: Bypass refuses changing .git, .mcp.json, .env, shell prof
 
 // ------------------------------------------------------------------------------------------ Bypass default
 
-test('Bypass stays inside the chat folder by default, and can still be switched off', () => {
+test('Bypass is not sandboxed by default, and can still be switched on', () => {
   const dir = temp('strata-tools-');
   try {
     let saved;
     const tools = createAgentTools({ read: () => saved, write: v => { saved = v; }, dataDir: dir });
-    assert.equal(tools.view().restrictBypass, true, 'on by default');
-    assert.equal(tools.profileView().restrictBypass, true);
+    assert.equal(tools.view().restrictBypass, false, 'off by default: the Windows sandbox fails on some folders');
+    assert.equal(tools.profileView().restrictBypass, false);
+    tools.update({ restrictBypass: true });
+    assert.equal(tools.view().restrictBypass, true);
     tools.update({ restrictBypass: false });
     assert.equal(tools.view().restrictBypass, false);
     tools.update({ lspCommand: 'typescript-language-server --stdio' });

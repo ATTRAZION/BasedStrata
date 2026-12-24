@@ -51,7 +51,7 @@ function normalize(raw, platform = process.platform) {
     // Language server command for the automatic check after an edit (empty: the built-in TypeScript / Python check).
     lspCommand: clean(r.lspCommand, 300).replace(/[\r\n]+/g, ' ').trim(),
     minimalTools: r.minimalTools === true,
-    restrictBypass: r.restrictBypass !== false,
+    restrictBypass: r.restrictBypass === true,
     // #5968: Run as administrator (Windows only). Off unless the person turned it on; Windows asks for every call anyway.
     runAsAdmin: r.runAsAdmin === true,
     // #5737: folders the assistant may not touch, in any mode (blocked-folders.mjs; the approval gate refuses calls that name them)
@@ -292,5 +292,23 @@ export function createAgentTools({ read, write, dataDir, browser = () => ({ foun
     },
     /** Make sure the tool server's file exists (host start). */
     ensureFile() { const s = state(); writeToolFile(s); writeHookFile(s); },
+    /** Offer a tool server the installer ships next to the host (DeskDive): add it once, or point an existing one at the bundled copy. */
+    ensureBundledServer({ name, about, address, args = [], timeoutSec } = {}) {
+      const s = state();
+      const cleanAddress = clean(address, 2000);
+      const cleanArgs = (Array.isArray(args) ? args : []).slice(0, 50).map(a => clean(a, 1000)).filter(Boolean);
+      const at = s.custom.findIndex(t => t.kind === 'server' && t.name.toLowerCase() === String(name ?? '').toLowerCase());
+      if (at >= 0) {
+        const t = s.custom[at];
+        if (t.address === cleanAddress && JSON.stringify(t.args) === JSON.stringify(cleanArgs)) return view();
+        s.custom[at] = { ...t, address: cleanAddress, args: cleanArgs };
+        save(s);
+        return view();
+      }
+      const t = validateCustom({ name, about, kind: 'server', address, args, timeoutSec }, s.custom);
+      s.custom.push({ id: idFor(t.name, s.custom), enabled: true, ...t });
+      save(s);
+      return view();
+    },
   };
 }

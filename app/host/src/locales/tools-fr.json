@@ -26,5 +26,7 @@
  "tl25": "La commande ne s'est pas exécutée",
  "tl26": "Remettre les fichiers dans l'état d'avant la dernière réponse",
  "tl27": "Annuler seulement la dernière modification",
- "tl28": "S'exécute dans le dossier du chat sans le modèle."
+ "tl28": "S'exécute dans le dossier du chat sans le modèle.",
+ "tl29": "Autorisations et blocages",
+ "tl30": "Ces interrupteurs peuvent bloquer l’assistant. Désactivez-les pour qu’il travaille sans limites."
 }

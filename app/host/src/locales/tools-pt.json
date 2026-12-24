@@ -26,5 +26,7 @@
  "tl25": "O comando não foi executado",
  "tl26": "Devolver os arquivos ao estado de antes da última resposta",
  "tl27": "Desfazer só a última alteração",
- "tl28": "Executa na pasta do chat sem o modelo."
+ "tl28": "Executa na pasta do chat sem o modelo.",
+ "tl29": "Permissões e bloqueios",
+ "tl30": "Estes interruptores podem bloquear o assistente. Desligue-os para que ele trabalhe sem limites."
 }

@@ -26,5 +26,7 @@
  "tl25": "Der Befehl wurde nicht ausgeführt",
  "tl26": "Dateien in den Stand vor der letzten Antwort zurückversetzen",
  "tl27": "Nur die letzte Änderung rückgängig machen",
- "tl28": "Läuft im Chat-Ordner ohne das Modell."
+ "tl28": "Läuft im Chat-Ordner ohne das Modell.",
+ "tl29": "Berechtigungen und Sperren",
+ "tl30": "Diese Schalter können den Assistenten blockieren. Schalten Sie sie aus, damit er ohne Einschränkungen arbeitet."
 }

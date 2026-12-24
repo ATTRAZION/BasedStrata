@@ -145,6 +145,27 @@ export function SettingsTools({ preview }: { preview?: ToolsState }) {
   return <div className="stack stack--lg settings-tools">
     <div><h2 className="h3">{tr('Tools')}</h2><p className="small muted settings-models__intro">{tr('Choose what the assistant may use in your chats. A change applies from your next message. In Manual mode, anything that changes your computer still asks you first.')}</p></div>
     {error ? <ErrorNotice message={tr(error)} onRetry={() => void load()} /> : null}
+    <section className="settings-section">
+      <h2 className="h4" style={{ marginBottom: 10 }}>{tr('Permissions and blocks')}</h2>
+      <p className="small muted" style={{ marginBottom: 10 }}>{tr('These switches can block the assistant. Turn them off to let it work without limits.')}</p>
+      <div className="st-card st-card--flush">
+        <Field label={tr('Keep Bypass inside the chat folder')} hint={tr('In Bypass mode the assistant may change only files in the chat folder. The sandbox refuses other folders and network access.')}>
+          <button className="st-toggle" role="switch" aria-checked={state.restrictBypass === true} aria-label={tr('Keep Bypass inside the chat folder')} disabled={busy} onClick={() => void save({ restrictBypass: !state.restrictBypass })} />
+        </Field>
+      </div>
+      <h2 className="h4" style={{ marginBottom: 10, marginTop: 14 }}>{tr('Blocked folders')}</h2>
+      <p className="small muted" style={{ marginBottom: 10 }}>{tr('Strata refuses any request from the assistant that names a file or folder inside these folders, in every mode, until you remove them here. A program the assistant starts could still reach them without naming them, because Strata doesn\'t change Windows permissions.')}</p>
+      <div className="st-card st-card--flush">
+        {blockedList.length ? blockedList.map(f => <Field key={f} label={<code className="blocked-folder">{f}</code>}>
+          <Btn size="sm" disabled={busy} onClick={() => void save({ blockedFolders: { remove: f } })}>{tr('Remove')}</Btn>
+        </Field>) : <p className="small muted" style={{ padding: '12px 16px' }}>{tr('No folders are blocked.')}</p>}
+      </div>
+      <div className="row" style={{ marginTop: 12 }}>
+        <input className="st-input" style={{ flex: 1 }} aria-label={tr('Add folder')} spellCheck={false} placeholder={isWindowsPath ? 'D:\\Private' : '/home/you/private'} value={blockedDraft} onChange={e => setBlockedDraft(e.target.value)} {...ime.events}
+          onKeyDown={e => { if (ime.owns(e)) return; if (e.key === 'Enter' && blockedOk) void addBlocked(); }} />
+        <Btn size="sm" icon="plus" disabled={busy || !blockedOk} onClick={() => void addBlocked()}>{tr('Add folder')}</Btn>
+      </div>
+    </section>
     {AREAS.map(area => <section className="settings-section" key={area.id}>
       <h2 className="h4" style={{ marginBottom: 10 }}>{tr(area.title)}</h2>
       <div className="st-card st-card--flush">
@@ -194,9 +215,6 @@ export function SettingsTools({ preview }: { preview?: ToolsState }) {
         <Field label={tr('Small tool set')} hint={tr('Uses only file, shell and to-do tools with a shorter tool list. Good for small local models.')}>
           <button className="st-toggle" role="switch" aria-checked={state.minimalTools === true} aria-label={tr('Small tool set')} disabled={busy} onClick={() => void save({ minimalTools: !state.minimalTools })} />
         </Field>
-        <Field label={tr('Keep Bypass inside the chat folder')} hint={tr('In Bypass mode the assistant may change only files in the chat folder. The sandbox refuses other folders and network access.')}>
-          <button className="st-toggle" role="switch" aria-checked={state.restrictBypass === true} aria-label={tr('Keep Bypass inside the chat folder')} disabled={busy} onClick={() => void save({ restrictBypass: !state.restrictBypass })} />
-        </Field>
       </div>
     </section>
     <section className="settings-section">
@@ -222,20 +240,6 @@ export function SettingsTools({ preview }: { preview?: ToolsState }) {
       </div>
     </section> : null}
 
-    <section className="settings-section">
-      <h2 className="h4" style={{ marginBottom: 10 }}>{tr('Blocked folders')}</h2>
-      <p className="small muted" style={{ marginBottom: 10 }}>{tr('Strata refuses any request from the assistant that names a file or folder inside these folders, in every mode, until you remove them here. A program the assistant starts could still reach them without naming them, because Strata doesn\'t change Windows permissions.')}</p>
-      <div className="st-card st-card--flush">
-        {blockedList.length ? blockedList.map(f => <Field key={f} label={<code className="blocked-folder">{f}</code>}>
-          <Btn size="sm" disabled={busy} onClick={() => void save({ blockedFolders: { remove: f } })}>{tr('Remove')}</Btn>
-        </Field>) : <p className="small muted" style={{ padding: '12px 16px' }}>{tr('No folders are blocked.')}</p>}
-      </div>
-      <div className="row" style={{ marginTop: 12 }}>
-        <input className="st-input" style={{ flex: 1 }} aria-label={tr('Add folder')} spellCheck={false} placeholder={isWindowsPath ? 'D:\\Private' : '/home/you/private'} value={blockedDraft} onChange={e => setBlockedDraft(e.target.value)} {...ime.events}
-          onKeyDown={e => { if (ime.owns(e)) return; if (e.key === 'Enter' && blockedOk) void addBlocked(); }} />
-        <Btn size="sm" icon="plus" disabled={busy || !blockedOk} onClick={() => void addBlocked()}>{tr('Add folder')}</Btn>
-      </div>
-    </section>
     </div></details>
 
     <section className="settings-section">
