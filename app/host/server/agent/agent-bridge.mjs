@@ -757,7 +757,8 @@ export function createAgentBridge({ dataDir, componentsDir = null, bundledDir = 
         try { await select(level); } catch (e) { if (!level || e.code === 'session/not-found' || agentUnreachable(e)) throw e; await select(null); }
       } catch (e) {
         if (e.code === 'session/not-found') { delete sessionMap[c.id]; persist(); }
-        throw new AgentUnavailable(`The coding assistant could not use ${route.name}. Pick the model again and retry.`, 'model-unavailable', e.message);
+        const why = [e.message, e?.cause?.code ?? e?.code].filter(Boolean).join(' / ');
+        throw new AgentUnavailable(`The coding assistant could not use ${route.name}. Pick the model again and retry.`, 'model-unavailable', why);
       }
       c.route = wanted; c.routeGeneration = runtime.generation; c.vision = !!route.vision;
     }

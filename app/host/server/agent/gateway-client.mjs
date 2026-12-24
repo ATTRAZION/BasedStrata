@@ -76,20 +76,34 @@ export class GatewayClient {
     const url = `${this.#base}/api/${method}`;
     const headers = { 'content-type': 'application/json', cookie: this.#cookie };
     const payload = JSON.stringify({ type: 'client-request', rpcId, method, payload: { args } });
-    let body, status;
-    if (method === 'commands/execute' && args?.line === '/compact') {
-      ({ body, status } = await postCompact(url, headers, payload, signal));
-    } else {
-      const res = await fetch(url, { method: 'POST', headers, body: payload, signal });
-      status = res.status;
-      body = await gatewayBody(method, status, () => res.json());
+    // A connection-level failure (not an answer from the agent) is retried twice with a short pause: the loopback
+    // connection to the Harness can blip while the machine is busy, and one blip used to fail a whole turn with
+    // "could not use <model>" before anything was sent.
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        let body, status;
+        if (method === 'commands/execute' && args?.line === '/compact') {
+          ({ body, status } = await postCompact(url, headers, payload, signal));
+        } else {
+          const res = await fetch(url, { method: 'POST', headers, body: payload, signal });
+          status = res.status;
+          body = await gatewayBody(method, status, () => res.json());
+        }
+        const result = body?.result;
+        if (!result?.ok) {
+          const e = result?.error ?? {};
+          throw new GatewayError(`${method}: ${e.message ?? `HTTP ${status}`}`, { code: e.code ?? 'gateway/error', details: e.details });
+        }
+        return result.value;
+      } catch (e) {
+        const code = e?.cause?.code ?? e?.code;
+        const transient = (e instanceof TypeError && /fetch failed/i.test(String(e.message)))
+          || ['ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'UND_ERR_SOCKET', 'UND_ERR_CONNECT_TIMEOUT'].includes(code);
+        if (!transient || attempt >= 2 || signal?.aborted) throw e;
+        await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)));
+        if (signal?.aborted) throw e;
+      }
     }
-    const result = body?.result;
-    if (!result?.ok) {
-      const e = result?.error ?? {};
-      throw new GatewayError(`${method}: ${e.message ?? `HTTP ${status}`}`, { code: e.code ?? 'gateway/error', details: e.details });
-    }
-    return result.value;
   }
 
   /**
