@@ -13,7 +13,7 @@ import { HeaderContextMeter } from './TelemetryPopover';
 import { allCodePreviews } from '../lib/code-preview';
 import { previewVersion } from '../lib/preview-merge';
 import { agentCounts } from '../lib/agents';
-import { dismissAgent, newSession, pushToast, useStore } from '../lib/store';
+import { dismissAgent, exportConversation, exportConversationHtml, newSession, pushToast, useStore } from '../lib/store';
 import { chooseChatFolder, setChatFolder, useChatFolder } from '../lib/chat-folder';
 import { recordOf, updateHelperRecords, useHelperRecords } from '../lib/helper-records';
 import { plainFailureText } from '../lib/plain-errors';
@@ -137,6 +137,8 @@ export function ChatToolbar({ session, items, selected, onSelect, onClose, onClo
       {tr(chatMode !== 'chat' && sessionId && activeFolder ? <button role="menuitem" className="menu__item" disabled={streaming} onClick={() => { setMenu(false); void setChatFolder(sessionId, null).catch(e => pushToast('error', tr("The folder was not changed"), plainFailureText(e instanceof Error ? e.message : String(e)).message)); }}><Icon name="x"/><span>{tr("Use the default folder")}</span></button> : null)}
       <button role="menuitem" className="menu__item" disabled={!session} onClick={() => { if (session)
         downloadSessionLog(session); setMenu(false); }}><Icon name="download"/>{tr("Download session log")}</button>
+      <button role="menuitem" className="menu__item" disabled={!session || !session.messages.length} onClick={() => { exportConversationHtml(); setMenu(false); }}><Icon name="download"/>{tr("Export conversation as HTML")}</button>
+      <button role="menuitem" className="menu__item" disabled={!session || !session.messages.length} onClick={() => { exportConversation(); setMenu(false); }}><Icon name="download"/>{tr("Export conversation")}</button>
     </FloatingMenu> : null)}
     <SamplingDrawer open={settings} onClose={() => setSettings(false)}/>
   </header>;

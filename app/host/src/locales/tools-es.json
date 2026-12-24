@@ -15,5 +15,16 @@
  "tl14": "Después de una edición",
  "tl15": "Después de una respuesta",
  "tl16": "Añadir hook",
- "tl17": "Por ejemplo: npm test"
+ "tl17": "Por ejemplo: npm test",
+ "tl18": "Permitir en este chat",
+ "tl19": "Permitir la misma acción en este chat sin volver a preguntar",
+ "tl20": "Comando del servidor de lenguaje",
+ "tl21": "Automático usa un servidor de lenguaje instalado para el archivo (typescript-language-server, pyright-langserver o pylsp). O introduce un comando, por ejemplo: typescript-language-server --stdio. Así la comprobación automática recibe errores y avisos reales.",
+ "tl22": "Exportar conversación como HTML",
+ "tl23": "Descargar la conversación activa como página web",
+ "tl24": "Comando terminado",
+ "tl25": "El comando no se ejecutó",
+ "tl26": "Devolver los archivos a como estaban antes de la última respuesta",
+ "tl27": "Deshacer solo el último cambio",
+ "tl28": "Se ejecuta en la carpeta del chat sin el modelo."
 }

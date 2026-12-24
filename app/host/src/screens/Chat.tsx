@@ -759,6 +759,8 @@ function useSlashCommands(clear: () => void, setDraft: (value: string) => void):
         { id: 'plan', label: '/plan', hint: 'Have the assistant write a plan first; nothing runs until you approve it', icon: 'check', run: () => setDraft('/plan ') },
         { id: 'research', label: '/research', hint: 'Search the web, read the pages and answer with sources', icon: 'search', run: () => setDraft('/research ') },
         { id: 'compact', label: '/compact', hint: 'Summarize the older messages so the chat is faster and has room again', icon: 'layers', run: () => { clear(); void sendMessage('/compact'); } },
+        { id: 'undo', label: '/undo', hint: 'Put the files back to how they were before the last answer', icon: 'refresh', run: () => { clear(); void sendMessage('/undo'); } },
+        { id: 'undo-step', label: '/undo step', hint: 'Undo only the last change', icon: 'refresh', run: () => { clear(); void sendMessage('/undo step'); } },
         { id: 'loop', label: '/loop', hint: 'Repeat a message every few minutes while this chat is open', icon: 'refresh', run: () => setDraft('/loop 10m ') },
         { id: 'website', label: '/website', hint: 'Open a website in the preview sidebar', icon: 'link', run: () => { clear(); window.dispatchEvent(new Event('strata:open-website')); } },
         { id: 'preview', label: '/preview', hint: 'Open a local file in the preview sidebar', icon: 'file', run: () => { clear(); window.dispatchEvent(new Event('strata:open-preview')); } },
@@ -1058,6 +1060,7 @@ function Composer({ composerRef, loaded, streaming, onSubmit, onKey, session, on
         </div>
         {tr(streaming && draft.trim() && whileBusy !== 'wait' ? <p className="xs muted composer__busy-hint" role="status">{tr(whileBusy === 'queue' ? "Enter sends it when the answer is done." : "Enter sends it at the next step, or after the answer if needed.")}</p> : null)}
         {tr(showNoModelHint({ streaming, canChat, hasText: !!draft.trim(), hasPhotos: photos.length > 0, bareSlash: draft.trim() === '/', isTimeSkip: timeSkipPrompt(draft) !== null }) ? <p className="xs muted composer__busy-hint" role="status">{tr("No model is loaded. Load one in Models to send this message.")} <button type="button" className="composer__hint-action" onClick={() => go('models')}>{tr("Models")}</button></p> : null)}
+        {tr(!streaming && draft.trimStart().startsWith('!') && draft.trim().length > 1 ? <p className="xs muted composer__busy-hint" role="status">{tr("Runs in the chat folder without the model.")}</p> : null)}
         </div>
       </div>
       {/* Outside the composer's glass on purpose: a material sampling another
