@@ -28,6 +28,7 @@
 - **Живой Монитор.** Токены в секунду, занятое окно контекста, очередь, версия движка — из ответов самого
   Basalt, а не из догадок.
 - **Карточка движка в настройках.** Статус, версии и пути к файлам — read-only, всё на месте.
+- **DeskDive в комплекте.** В установщик входит DeskDive — управление рабочим столом: снимок экрана, клик, ввод текста и ожидание. При первом запуске он сам появляется в Настройки → Инструменты как сервер инструментов `deskdive`; включить или выключить его можно кнопкой.
 - **Свой стиль.** Янтарная палитра Basalt поверх изумрудной Strata, логотип BasedStrata, тёмная тема камня.
 
 ## Модели в этом профиле
@@ -35,6 +36,7 @@
 | Модель | Пакет | Контекст |
 |---|---|---|
 | Qwen4-35B-A3B | `Qwen4-35B-A3B-NVFP4.basalt` | до 1 048 576, `spec` 32 |
+| Qwen4-35B-A3B-Pi-Agent-v5-Uncensored | `Qwen4-35B-A3B-Pi-Agent-v5-Uncensored-NVFP4.basalt` | до 1 048 576, `spec` 32 |
 
 Веса в репозиторий не входят: приложение ищет `.basalt`-пакеты в своей папке моделей и, если файла нет,
 говорит, куда его положить.
@@ -57,8 +59,8 @@ npm run typecheck      # tsc --noEmit
 node --test --test-timeout=180000 tests/basalt-monitor.test.mjs tests/basalt-models.test.mjs tests/chat-image-fit.test.mjs
 ```
 
-Установщик собирается из четырёх стейджей — `control`, `harness`, `basalt` и UI (ни один из них в репозитории
-не лежит): `stage-control.py`, `stage-basalt.py`, `stage-harness.mjs`, затем `npm ci && npm run build`
+Установщик собирается из пяти стейджей — `control`, `harness`, `basalt`, `deskdive` и UI (ни один из них в репозитории
+не лежит): `stage-control.py`, `stage-basalt.py`, `stage-harness.mjs`, `stage-deskdive.py`, затем `npm ci && npm run build`
 в `app/desktop`. Подробности — в скриптах и в истории коммитов.
 
 ## Ссылки и авторство

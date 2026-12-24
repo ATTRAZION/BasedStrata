@@ -38,6 +38,7 @@
       "resources/control": "control",
       "resources/harness": "harness",
       "resources/basalt": "basalt",
+      "resources/deskdive": "deskdive",
       "resources/engine-bundle": "engine-bundle"
     },
     "linux": {

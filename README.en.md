@@ -28,6 +28,7 @@ and switches models on the fly — no restart, no hand-edited configs.
 - **A live Monitor.** Tokens per second, the context window in use, the queue, the engine version — from the
   engine's own answers, not guesses.
 - **An engine card in Settings.** Status, versions and file paths — read-only, all in place.
+- **DeskDive included.** The installer ships DeskDive — desktop control: screen capture, click, text input and wait. On first start it appears in Settings → Tools as the `deskdive` tool server; a switch turns it on or off.
 - **Its own look.** Basalt's amber palette over Strata's emerald, the BasedStrata mark, a dark stone theme.
 
 ## The models in this profile
@@ -35,6 +36,7 @@ and switches models on the fly — no restart, no hand-edited configs.
 | Model | Package | Context |
 |---|---|---|
 | Qwen4-35B-A3B | `Qwen4-35B-A3B-NVFP4.basalt` | up to 1,048,576, `spec` 32 |
+| Qwen4-35B-A3B-Pi-Agent-v5-Uncensored | `Qwen4-35B-A3B-Pi-Agent-v5-Uncensored-NVFP4.basalt` | up to 1,048,576, `spec` 32 |
 
 The weights are not in the repository: the app looks for the `.basalt` packages in its models folder and,
 when one is missing, says where to put it.
@@ -57,8 +59,8 @@ npm run typecheck      # tsc --noEmit
 node --test --test-timeout=180000 tests/basalt-monitor.test.mjs tests/basalt-models.test.mjs tests/chat-image-fit.test.mjs
 ```
 
-The installer is built from four stages — `control`, `harness`, `basalt` and the UI (none of them is in the
-repository): `stage-control.py`, `stage-basalt.py`, `stage-harness.mjs`, then `npm ci && npm run build`
+The installer is built from five stages — `control`, `harness`, `basalt`, `deskdive` and the UI (none of them is in the
+repository): `stage-control.py`, `stage-basalt.py`, `stage-harness.mjs`, `stage-deskdive.py`, then `npm ci && npm run build`
 in `app/desktop`. The details are in the scripts and the commit history.
 
 ## Links and authorship

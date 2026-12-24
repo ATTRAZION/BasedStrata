@@ -240,6 +240,19 @@ async function stopBasalt() {
 const llmProxy = createLlmProxy({ targetOf: key => agent.llmTarget(key), samplingNow: () => samplingFromExpert(store.get().expert), onMarker: marker => agent.noteToolMarker(marker) });
 const agentTools = createAgentTools({ read: () => store.get().agentTools, write: value => store.update({ agentTools: value }), dataDir: store.DATA_DIR, browser: () => ({ ...findBrowser(), cli: findPlaywrightMcp(agent.harnessDir()) }) });
 agentTools.ensureFile();
+// The installer ships DeskDive (desktop control) next to the host: offer it as a tool server on first start.
+const bundledDeskDive = resolve(HERE, '..', '..', 'deskdive', process.platform === 'win32' ? 'deskdive.exe' : 'deskdive');
+if (existsSync(bundledDeskDive)) {
+  try {
+    agentTools.ensureBundledServer({
+      name: 'deskdive',
+      about: 'Desktop control: see the screen, click, type and wait, highlight areas, pause or stop a session.',
+      address: bundledDeskDive,
+      args: ['mcp'],
+      timeoutSec: 120,
+    });
+  } catch (e) { console.log(`[tools] bundled DeskDive was not added: ${e?.message ?? e}`); }
+}
 const visionProbe = createVisionProbe();
 /** The model APIs as the chat picker sees them: each model says whether it reads pictures (what the person ticked, else what the server answered). Unanswered models are asked in the background. */
 function withPictureAnswers(list) {
